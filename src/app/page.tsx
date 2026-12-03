@@ -2,14 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   GraduationCap,
   HeartHandshake,
+  Home,
   Lock,
   ShieldCheck,
+  Sparkles,
   User,
   UserCheck,
 } from "lucide-react";
@@ -76,9 +79,9 @@ const INITIAL_FORM: AcademicProfilePayload = {
 export default function AcademicMiniAppPage() {
   const [initData, setInitData] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
-  const [activeTab, setActiveTab] = useState<"portal" | "courses" | "admin">(
-    "portal"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "home" | "courses" | "academics" | "other" | "admin"
+  >("home");
   const [highlightCourseCode, setHighlightCourseCode] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
@@ -120,6 +123,12 @@ export default function AcademicMiniAppPage() {
       setActiveTab("courses");
     } else if (requestedTab === "courses") {
       setActiveTab("courses");
+    } else if (requestedTab === "academics" || requestedTab === "portal") {
+      setActiveTab("academics");
+    } else if (requestedTab === "other") {
+      setActiveTab("other");
+    } else {
+      setActiveTab("home");
     }
 
     const loadProfile = async () => {
@@ -298,7 +307,7 @@ export default function AcademicMiniAppPage() {
 
   return (
     <main className="max-w-xl mx-auto px-3.5 py-4 pb-12">
-      {/* Top Banner */}
+      {/* Dynamic Top Banner per Section */}
       <header className="bg-gradient-to-br from-gibi-navy via-gibi-blue to-blue-900 text-white rounded-3xl p-5 shadow-md mb-4 relative overflow-hidden">
         <div className="absolute -right-6 -top-6 w-28 h-28 bg-gibi-gold/15 rounded-full blur-xl" />
         <div className="relative z-10">
@@ -306,72 +315,137 @@ export default function AcademicMiniAppPage() {
             <span className="inline-flex items-center text-[11px] font-semibold bg-white/15 px-2.5 py-1 rounded-full text-amber-200">
               እንዳ ኢየሱስ ግቢ ጉባኤ
             </span>
-            {alreadySubmitted && activeTab === "portal" && (
+            {alreadySubmitted && activeTab === "academics" && (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/25 text-emerald-200 px-2.5 py-1 rounded-full">
                 <UserCheck className="w-3.5 h-3.5" />
                 ተመዝግበዋል
               </span>
             )}
           </div>
-          <h1 className="text-lg font-extrabold tracking-tight leading-snug">
-            የነባር ተማሪዎችና አገልጋዮች የአካዳሚክ ፖርታል
-          </h1>
-          <p className="text-xs text-blue-100 mt-1">
-            ከ2ኛ ዓመት ጀምሮ ያሉ ተማሪዎች የትምህርት ሁኔታና የድጋፍ መመዝገቢያ
-          </p>
+
+          {activeTab === "courses" ? (
+            <>
+              <p className="text-[11px] font-bold text-amber-200 mb-1">
+                በስመ አብ ወወልድ ወመንፈስ ቅዱስ አሐዱ አምላክ አሜን!
+              </p>
+              <h1 className="text-lg font-extrabold tracking-tight leading-snug">
+                መንፈሳዊ ኮርሶች እና QR አቴንዳንስ
+              </h1>
+              <p className="text-xs text-blue-100 mt-1">
+                ኮርስ ይመዝገቡ፣ የግል QR መታወቂያዎን ያግኙ እና ክትትልዎን ይከታተሉ
+              </p>
+            </>
+          ) : activeTab === "academics" ? (
+            <>
+              <h1 className="text-lg font-extrabold tracking-tight leading-snug">
+                የአካዳሚክ ክፍል ፖርታል
+              </h1>
+              <p className="text-xs text-blue-100 mt-1">
+                ከ2ኛ ዓመት ጀምሮ ያሉ ተማሪዎች የትምህርት ሁኔታና የድጋፍ መመዝገቢያ
+              </p>
+            </>
+          ) : activeTab === "other" ? (
+            <>
+              <h1 className="text-lg font-extrabold tracking-tight leading-snug">
+                ሌሎች የግቢ ጉባኤ አገልግሎቶች
+              </h1>
+              <p className="text-xs text-blue-100 mt-1">
+                ተጨማሪ የግቢ ጉባኤ ክፍላት፣ መረጃዎችና ቀጣይ አገልግሎቶች
+              </p>
+            </>
+          ) : activeTab === "admin" ? (
+            <>
+              <h1 className="text-lg font-extrabold tracking-tight leading-snug">
+                የግቢ ጉባኤ አድሚን ዳሽቦርድ
+              </h1>
+              <p className="text-xs text-blue-100 mt-1">
+                የተማሪዎች መረጃ፣ ክፍላት፣ መዳረሻ ሊንክ እና መንፈሳዊ ኮርስ QR ክትትል
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-lg font-extrabold tracking-tight leading-snug">
+                የእንዳ ኢየሱስ ግቢ ጉባኤ ዲጂታል ፖርታል
+              </h1>
+              <p className="text-xs text-blue-100 mt-1">
+                ሰላም! መንፈሳዊ ኮርስ፣ አካዳሚክስ ወይም ሌሎች አገልግሎቶችን ከታች ይምረጡ
+              </p>
+            </>
+          )}
         </div>
       </header>
 
-      {/* Navigation Switcher: Academic Form, Spiritual Courses, and Admin */}
+      {/* Clean Section Navigation Switcher */}
       <div
-        className={`grid ${isAdmin ? "grid-cols-3" : "grid-cols-2"} gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm mb-4`}
+        className={`grid ${isAdmin ? "grid-cols-5" : "grid-cols-4"} gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm mb-4`}
       >
         <button
           type="button"
-          onClick={() => setActiveTab("portal")}
-          className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-            activeTab === "portal"
+          onClick={() => setActiveTab("home")}
+          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
+            activeTab === "home"
               ? "bg-gibi-navy text-white shadow-sm"
               : "text-slate-600 hover:bg-slate-50"
           }`}
         >
-          {alreadySubmitted ? (
-            <>
-              <User className="w-4 h-4 shrink-0" />
-              <span>ፕሮፋይሌ</span>
-            </>
-          ) : (
-            <>
-              <GraduationCap className="w-4 h-4 shrink-0" />
-              <span>መመዝገቢያ</span>
-            </>
-          )}
+          <Home className="w-3.5 h-3.5 shrink-0" />
+          <span>መነሻ</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("courses")}
-          className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
             activeTab === "courses"
               ? "bg-gibi-blue text-white shadow-sm"
               : "text-slate-600 hover:bg-slate-50"
           }`}
         >
-          <BookOpen className="w-4 h-4 shrink-0" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span>መንፈሳዊ ኮርስ</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("academics")}
+          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
+            activeTab === "academics"
+              ? "bg-gibi-navy text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          {alreadySubmitted ? (
+            <User className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>አካዳሚክስ</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("other")}
+          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
+            activeTab === "other"
+              ? "bg-indigo-700 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>ሌሎች</span>
         </button>
 
         {isAdmin && (
           <button
             type="button"
             onClick={() => setActiveTab("admin")}
-            className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+            className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
               activeTab === "admin"
                 ? "bg-gibi-gold text-gibi-navy shadow-sm"
                 : "text-slate-600 hover:bg-slate-50"
             }`}
           >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>አድሚን</span>
           </button>
         )}
@@ -379,6 +453,142 @@ export default function AcademicMiniAppPage() {
 
       {activeTab === "admin" && isAdmin ? (
         <AdminView initData={initData} />
+      ) : activeTab === "home" ? (
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab("courses")}
+            className="w-full text-left bg-white hover:bg-blue-50/40 rounded-3xl p-4 border border-slate-200 shadow-sm transition flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-blue-100 text-gibi-blue flex items-center justify-center shrink-0">
+                <BookOpen className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="font-extrabold text-sm text-gibi-navy">
+                  መንፈሳዊ ኮርስ (Spiritual Courses)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ኮርስ ይመዝገቡ፣ የQR መታወቂያዎን ያግኙ እና አቴንዳንስ ይከታተሉ
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("academics")}
+            className="w-full text-left bg-white hover:bg-slate-50 rounded-3xl p-4 border border-slate-200 shadow-sm transition flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-gibi-navy flex items-center justify-center shrink-0">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-extrabold text-sm text-gibi-navy">
+                    አካዳሚክስ (Academics)
+                  </h2>
+                  {alreadySubmitted && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                      ✓ ተመዝግበዋል
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {alreadySubmitted
+                    ? "ፕሮፋይልዎን ይዩ ወይም የትምህርትና የአገልግሎት መረጃዎን ያድሱ"
+                    : "የትምህርት ሁኔታ፣ የቲቶሪያል፣ Exit Exam እና Thesis ድጋፍ መመዝገቢያ"}
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("other")}
+            className="w-full text-left bg-white hover:bg-indigo-50/40 rounded-3xl p-4 border border-slate-200 shadow-sm transition flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="font-extrabold text-sm text-gibi-navy">
+                  ሌሎች አገልግሎቶች (More Services)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  የግቢ ጉባኤ መርሐግብሮች፣ ማስታወቂያዎች እና ተጨማሪ አገልግሎቶች
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("admin")}
+              className="w-full text-left bg-gradient-to-r from-amber-50 to-yellow-50 hover:from-amber-100 rounded-3xl p-4 border border-amber-200 shadow-sm transition flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-gibi-navy text-gibi-gold flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="font-extrabold text-sm text-gibi-navy">
+                    አድሚን ዳሽቦርድ (Admin Dashboard)
+                  </h2>
+                  <p className="text-xs text-amber-900 mt-0.5">
+                    የተማሪዎች መረጃ፣ ክፍላት፣ መዳረሻ ሊንክ እና QR አቴንዳንስ ማስተዳደሪያ
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-amber-800 shrink-0" />
+            </button>
+          )}
+        </div>
+      ) : activeTab === "other" ? (
+        <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
+            <Sparkles className="w-5 h-5 text-indigo-700" />
+            <div>
+              <h2 className="font-extrabold text-sm text-gibi-navy">
+                ሌሎች የእንዳ ኢየሱስ ግቢ ጉባኤ አገልግሎቶች
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                ወደፊት አዳዲስ የግቢ ጉባኤ አገልግሎቶች በዚህ ክፍል ይጨመራሉ
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+              <p className="font-bold text-gibi-navy">📢 የጉባኤ መርሐግብሮች</p>
+              <p className="text-slate-600 text-[11px]">
+                ሳምንታዊ የጉባኤና የጸሎት ፕሮግራሞች ማስታወቂያ (በቅርቡ ይከፈታል)
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+              <p className="font-bold text-gibi-navy">📚 መንፈሳዊ መጻሕፍትና ሃንድአውት</p>
+              <p className="text-slate-600 text-[11px]">
+                የትምህርት ጽሑፎች፣ መዝሙሮችና ማጣቀሻዎች (በቅርቡ ይከፈታል)
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs text-gibi-navy space-y-1">
+            <p className="font-bold">🤖 የቦቱ ፈጣን ትእዛዞች (Bot Commands):</p>
+            <p className="text-[11px] text-slate-700">
+              • <code>/start</code> — ዋና ማውጫን ለመክፈት
+              <br />• <code>/courses</code> — መንፈሳዊ ኮርስ በቀጥታ ለመክፈት
+              <br />• <code>/academics</code> — አካዳሚክስ በቀጥታ ለመክፈት
+              <br />• <code>/myid</code> — የTelegram መለያ ቁጥርዎን ለማየት
+            </p>
+          </div>
+        </div>
       ) : activeTab === "courses" ? (
         <CoursesStudentView
           initData={initData}

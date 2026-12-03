@@ -57,20 +57,32 @@ export async function POST(req: NextRequest) {
 
     if (text.startsWith("/start")) {
       const welcomeText = [
-        "<b>በስመ አብ ወወልድ ወመንፈስ ቅዱስ አሐዱ አምላክ አሜን!</b>",
+        `ሰላም <b>${firstName}</b>፤ እንኳን ወደ <b>እንዳ ኢየሱስ ግቢ ጉባኤ</b> ኦፊሴላዊ ቦት በሰላም መጡ!`,
         "",
-        `ሰላም <b>${firstName}</b>፤ እንኳን ወደ <b>እንዳ ኢየሱስ ግቢ ጉባኤ — የአካዳሚክ ክፍል</b> የነባር ተማሪዎችና አገልጋዮች ፖርታል በሰላም መጡ!`,
+        "🏛️ ይህ ቦት የግቢ ጉባኤውን መንፈሳዊ ኮርሶች፣ የአካዳሚክ ድጋፍን እና ሌሎች አገልግሎቶችን በቀላሉ በአንድ ቦታ ለማግኘት የተዘጋጀ ነው።",
         "",
-        "📋 ይህ ፖርታል ከ2ኛ ዓመት ጀምሮ ያሉ ተማሪዎችንና አገልጋዮችን የትምህርት ሁኔታ (Status) በሚስጥር በመለየት <b>የቲቶሪያል፣ የጥናት ቡድን፣ የExit Exam፣ የThesis እና የክህሎት ሥልጠና</b> ድጋፍ ለማድረግ የተዘጋጀ ነው።",
-        "",
-        "👇 ከታች ያለውን ቁልፍ በመጫን በ1 ደቂቃ ውስጥ መረጃዎን ይመዝግቡ ወይም ያድሱ፦",
+        "👇 ከታች የሚፈልጉትን አገልግሎት ይምረጡ፦",
       ].join("\n");
 
       const inlineKeyboard: Array<Array<Record<string, unknown>>> = [
         [
           {
-            text: "📋 የአካዳሚክ ፖርታል ክፈት (Open Mini App)",
-            web_app: { url: appUrl },
+            text: "📖 መንፈሳዊ ኮርስ",
+            web_app: { url: `${appUrl}/?tab=courses` },
+          },
+          {
+            text: "🎓 አካዳሚክስ",
+            web_app: { url: `${appUrl}/?tab=academics` },
+          },
+        ],
+        [
+          {
+            text: "🏛️ ዋና ፖርታል",
+            web_app: { url: `${appUrl}/?tab=home` },
+          },
+          {
+            text: "✨ ሌሎች አገልግሎቶች",
+            web_app: { url: `${appUrl}/?tab=other` },
           },
         ],
       ];
@@ -87,16 +99,51 @@ export async function POST(req: NextRequest) {
       await sendTelegramMessage(chatId, welcomeText, {
         inline_keyboard: inlineKeyboard,
       });
+    } else if (text.startsWith("/courses")) {
+      await sendTelegramMessage(
+        chatId,
+        [
+          "<b>በስመ አብ ወወልድ ወመንፈስ ቅዱስ አሐዱ አምላክ አሜን!</b>",
+          "",
+          "📖 <b>የእንዳ ኢየሱስ ግቢ ጉባኤ — መንፈሳዊ ኮርሶች</b>",
+          "ኮርስ ለመመዝገብ፣ የግል QR መታወቂያዎን ለማግኘት እና ዕለታዊ አቴንዳንስዎን ለመከታተል ከታች ያለውን ቁልፍ ይጫኑ፦",
+        ].join("\n"),
+        {
+          inline_keyboard: [
+            [
+              {
+                text: "📖 መንፈሳዊ ኮርስ ክፈት",
+                web_app: { url: `${appUrl}/?tab=courses` },
+              },
+            ],
+          ],
+        }
+      );
+    } else if (text.startsWith("/academics")) {
+      await sendTelegramMessage(
+        chatId,
+        "🎓 <b>የእንዳ ኢየሱስ ግቢ ጉባኤ — የአካዳሚክ ክፍል</b>\nየትምህርት ሁኔታዎን ለመመዝገብ፣ ፕሮፋይልዎን ለማየት ወይም የቲቶሪያልና የጥናት ቡድን ድጋፍ ለማግኘት ከታች ይክፈቱ፦",
+        {
+          inline_keyboard: [
+            [
+              {
+                text: "🎓 አካዳሚክስ ክፈት",
+                web_app: { url: `${appUrl}/?tab=academics` },
+              },
+            ],
+          ],
+        }
+      );
     } else if (text.startsWith("/admin")) {
       if (!admin) {
         await sendTelegramMessage(
           chatId,
-          "⛔ ይቅርታ፣ ይህ ትእዛዝ ለአካዳሚክ ዋና ክፍል አስተባባሪዎች ብቻ የተፈቀደ ነው።"
+          "⛔ ይቅርታ፣ ይህ ትእዛዝ ለግቢ ጉባኤው አስተባባሪዎች ብቻ የተፈቀደ ነው።"
         );
       } else {
         await sendTelegramMessage(
           chatId,
-          "🛡️ <b>የእንዳ ኢየሱስ ግቢ ጉባኤ አካዳሚክ አድሚን ዳሽቦርድ</b>\nከታች ያለውን ቁልፍ በመጫን የተማሪዎችን መረጃ፣ Red Flags እና Excel Export ማግኘት ይችላሉ፦",
+          "🛡️ <b>የእንዳ ኢየሱስ ግቢ ጉባኤ አድሚን ዳሽቦርድ</b>\nከታች ያለውን ቁልፍ በመጫን የተማሪዎችን መረጃ፣ ክፍላትን እና የመንፈሳዊ ኮርሶችን QR አቴንዳንስ ማስተዳደር ይችላሉ፦",
           {
             inline_keyboard: [
               [
@@ -117,13 +164,23 @@ export async function POST(req: NextRequest) {
     } else {
       await sendTelegramMessage(
         chatId,
-        "👇 የአካዳሚክ መረጃዎን ለመመዝገብ ወይም ለማደስ ከታች ያለውን ቁልፍ ይጫኑ፦",
+        "ሰላም! የእንዳ ኢየሱስ ግቢ ጉባኤ አገልግሎቶችን ለማግኘት ከታች የሚፈልጉትን ይምረጡ፦",
         {
           inline_keyboard: [
             [
               {
-                text: "📋 ፖርታሉን ክፈት (Open Portal)",
-                web_app: { url: appUrl },
+                text: "📖 መንፈሳዊ ኮርስ",
+                web_app: { url: `${appUrl}/?tab=courses` },
+              },
+              {
+                text: "🎓 አካዳሚክስ",
+                web_app: { url: `${appUrl}/?tab=academics` },
+              },
+            ],
+            [
+              {
+                text: "🏛️ ዋና ፖርታል ክፈት",
+                web_app: { url: `${appUrl}/?tab=home` },
               },
             ],
           ],

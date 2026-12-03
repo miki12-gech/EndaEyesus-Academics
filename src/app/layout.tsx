@@ -3,9 +3,9 @@ import Script from "next/script";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "እንዳ ኢየሱስ ግቢ ጉባኤ | የአካዳሚክ ፖርታል",
+  title: "እንዳ ኢየሱስ ግቢ ጉባኤ | ዲጂታል ፖርታል",
   description:
-    "የእንዳ ኢየሱስ ግቢ ጉባኤ ነባር ተማሪዎችና አገልጋዮች የትምህርት ሁኔታ መመዝገቢያና የድጋፍ ፖርታል",
+    "የእንዳ ኢየሱስ ግቢ ጉባኤ መንፈሳዊ ኮርሶች፣ የአካዳሚክ ድጋፍ እና የአገልግሎት ፖርታል",
 };
 
 export default function RootLayout({
