@@ -223,8 +223,11 @@ export default function AdminCoursesView({
   const [savingCourse, setSavingCourse] = useState(false);
 
   const [qrPanel, setQrPanel] = useState<
-    "none" | "enroll" | "session" | "notify"
+    "none" | "enroll" | "session" | "notify" | "migrate"
   >("none");
+  const [sourceCourseId, setSourceCourseId] = useState<string>("");
+  const [migrating, setMigrating] = useState(false);
+  const [migrateResult, setMigrateResult] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<{
     ok: boolean;
     text: string;
@@ -472,6 +475,32 @@ export default function AdminCoursesView({
     setSelectedCourseId(null);
     setFormMode("closed");
     await fetchCourses(null);
+  };
+
+  const handleMigrateEnrollments = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCourseId || !sourceCourseId) return;
+    setMigrating(true);
+    setMigrateResult(null);
+    try {
+      const res = await fetch("/api/admin/courses", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          courseId: selectedCourseId,
+          action: "migrate_enrollments",
+          sourceCourseId: Number(sourceCourseId),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "ተማሪዎችን ማስገባት አልተቻለም።");
+      setMigrateResult(data.message);
+      await fetchCourses(selectedCourseId, activeDate);
+    } catch (err) {
+      setMigrateResult(`❌ ${(err as Error).message}`);
+    } finally {
+      setMigrating(false);
+    }
   };
 
   const handleSendCourseNotify = async (e: React.FormEvent) => {
@@ -936,6 +965,23 @@ export default function AdminCoursesView({
                 <Bell className="w-3.5 h-3.5" />
                 ኖቲፊኬሽን
               </button>
+              {courses.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMigrateResult(null);
+                    const other = courses.find((c) => c.id !== selectedCourse.id);
+                    if (other && !sourceCourseId) {
+                      setSourceCourseId(String(other.id));
+                    }
+                    setQrPanel(qrPanel === "migrate" ? "none" : "migrate");
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold hover:bg-emerald-100"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  ከቀድሞ ኮርስ አምጣ
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openCourseExport(selectedCourse.id, "report")}
@@ -1014,6 +1060,54 @@ export default function AdminCoursesView({
                 ተማሪዎች ከስልካቸው &quot;Scan Class QR&quot; ብለው ይህን ሲቃኙ በሰዓቱ/ዘግይቷል ብሎ ይመዘግባቸዋል።
               </p>
             </div>
+          )}
+
+          {qrPanel === "migrate" && (
+            <form
+              onSubmit={handleMigrateEnrollments}
+              className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-3"
+            >
+              <div>
+                <h5 className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-emerald-700" />
+                  ከቀድሞ ኮርስ ተማሪዎችን ማስገባት (Migrate / Import Students)
+                </h5>
+                <p className="text-[11px] text-emerald-800 mt-0.5">
+                  ቀድሞ በሌላ ኮርስ የተመዘገቡ ተማሪዎችን ያለምንም ድግግሞሽ በ1 ጠቅታ ወደዚህ ኮርስ ያስገቡ።
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  required
+                  value={sourceCourseId}
+                  onChange={(e) => setSourceCourseId(e.target.value)}
+                  className="flex-1 min-w-[200px] px-3 py-2 text-xs border border-emerald-300 rounded-xl bg-white"
+                >
+                  <option value="">— የቀድሞ ኮርስ ይምረጡ —</option>
+                  {courses
+                    .filter((c) => c.id !== selectedCourse.id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title} ({c.enrolled_count} ተማሪዎች)
+                      </option>
+                    ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={migrating || !sourceCourseId}
+                  className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {migrating ? "በማስገባት ላይ..." : "ሁሉንም አስገባ (Migrate)"}
+                </button>
+              </div>
+
+              {migrateResult && (
+                <div className="bg-white border border-emerald-200 text-emerald-950 px-3 py-2 rounded-xl text-xs font-bold">
+                  {migrateResult}
+                </div>
+              )}
+            </form>
           )}
 
           {qrPanel === "notify" && (

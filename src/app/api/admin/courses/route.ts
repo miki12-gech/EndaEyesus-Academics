@@ -200,7 +200,9 @@ export async function PATCH(req: NextRequest) {
         | "rotate_session"
         | "toggle_active"
         | "manual_attendance"
-        | "update_course";
+        | "update_course"
+        | "migrate_enrollments";
+      sourceCourseId?: number;
       enrollmentId?: number;
       status?: "present" | "late" | "absent";
       sessionDate?: string;
@@ -266,6 +268,75 @@ export async function PATCH(req: NextRequest) {
         RETURNING *
       `;
       return NextResponse.json({ ok: true, course: updated[0] });
+    }
+
+    if (body.action === "migrate_enrollments") {
+      const sourceCourseId = Number(body.sourceCourseId);
+      if (!sourceCourseId || sourceCourseId === courseId) {
+        return NextResponse.json(
+          { error: "እባክዎ ትክክለኛ የቀድሞ ኮርስ ይምረጡ።" },
+          { status: 400 }
+        );
+      }
+
+      const sourceCourses = await sql`
+        SELECT id, title FROM spiritual_courses WHERE id = ${sourceCourseId} LIMIT 1
+      `;
+      if (sourceCourses.length === 0) {
+        return NextResponse.json(
+          { error: "የተመረጠው የቀድሞ ኮርስ አልተገኘም።" },
+          { status: 404 }
+        );
+      }
+
+      const sourceEnrollments = await sql`
+        SELECT telegram_id, telegram_username, full_name, phone_number
+        FROM course_enrollments
+        WHERE course_id = ${sourceCourseId}
+      `;
+
+      if (sourceEnrollments.length === 0) {
+        return NextResponse.json(
+          { error: "በተመረጠው ኮርስ ውስጥ የተመዘገበ ተማሪ የለም።" },
+          { status: 400 }
+        );
+      }
+
+      let importedCount = 0;
+      let skippedCount = 0;
+
+      for (const e of sourceEnrollments) {
+        const badgeToken = crypto.randomBytes(8).toString("hex").toUpperCase();
+        const inserted = await sql`
+          INSERT INTO course_enrollments (
+            course_id,
+            telegram_id,
+            telegram_username,
+            full_name,
+            phone_number,
+            badge_token
+          )
+          VALUES (
+            ${courseId},
+            ${e.telegram_id},
+            ${e.telegram_username},
+            ${e.full_name},
+            ${e.phone_number},
+            ${badgeToken}
+          )
+          ON CONFLICT (course_id, telegram_id) DO NOTHING
+          RETURNING id
+        `;
+        if (inserted.length > 0) importedCount += 1;
+        else skippedCount += 1;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        importedCount,
+        skippedCount,
+        message: `✅ ${importedCount} ተማሪዎች ከ"${sourceCourses[0].title}" ወደዚህ ኮርስ ገብተዋል${skippedCount > 0 ? ` (${skippedCount} ቀድመው ተመዝግበው ነበር)` : "!"}`,
+      });
     }
 
     if (body.action === "rotate_session") {
