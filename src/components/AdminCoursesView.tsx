@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import QrCodeImage from "@/components/QrCodeImage";
 import AdminCourseGradesPanel from "@/components/AdminCourseGradesPanel";
+import AdminCourseStaffPanel from "@/components/AdminCourseStaffPanel";
 import {
   ETHIOPIAN_MONTHS,
   formatEthiopianTime,
@@ -225,7 +226,7 @@ export default function AdminCoursesView({
   const [savingCourse, setSavingCourse] = useState(false);
 
   const [qrPanel, setQrPanel] = useState<
-    "none" | "enroll" | "session" | "notify" | "migrate" | "grades"
+    "none" | "enroll" | "session" | "notify" | "migrate" | "grades" | "staff"
   >("none");
   const [sourceCourseId, setSourceCourseId] = useState<string>("");
   const [migrating, setMigrating] = useState(false);
@@ -981,6 +982,20 @@ export default function AdminCoursesView({
                 <Award className="w-3.5 h-3.5" />
                 ውጤት
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setQrPanel(qrPanel === "staff" ? "none" : "staff")
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                  qrPanel === "staff"
+                    ? "bg-teal-700 text-white border-teal-700"
+                    : "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100"
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                አስተባባሪዎች
+              </button>
               {courses.length > 1 && (
                 <button
                   type="button"
@@ -1080,6 +1095,14 @@ export default function AdminCoursesView({
 
           {qrPanel === "grades" && (
             <AdminCourseGradesPanel
+              courseId={selectedCourse.id}
+              courseTitle={selectedCourse.title}
+              authHeaders={authHeaders}
+            />
+          )}
+
+          {qrPanel === "staff" && (
+            <AdminCourseStaffPanel
               courseId={selectedCourse.id}
               courseTitle={selectedCourse.title}
               authHeaders={authHeaders}

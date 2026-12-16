@@ -1,0 +1,257 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { Plus, Shield, Trash2, Users } from "lucide-react";
+import type { CourseStaffRole } from "@/lib/courseAccess";
+
+interface StaffMember {
+  id: number;
+  course_id: number;
+  telegram_username: string;
+  telegram_id: string | null;
+  role: CourseStaffRole;
+  added_by: string | null;
+  created_at: string;
+}
+
+interface AdminCourseStaffPanelProps {
+  courseId: number;
+  courseTitle: string;
+  authHeaders: Record<string, string>;
+}
+
+const ROLE_LABELS: Record<CourseStaffRole, string> = {
+  attendance: "📷 አቴንዳንስ ስካነር (Attendance)",
+  grades: "📊 ውጤት መዝጋቢ (Grades)",
+  both: "⭐ ሁለቱም (Attendance + Grades)",
+};
+
+export default function AdminCourseStaffPanel({
+  courseId,
+  courseTitle,
+  authHeaders,
+}: AdminCourseStaffPanelProps) {
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const [usernameInput, setUsernameInput] = useState("");
+  const [roleInput, setRoleInput] = useState<CourseStaffRole>("attendance");
+  const [saving, setSaving] = useState(false);
+
+  const fetchStaff = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/courses/staff?courseId=${courseId}`,
+        { headers: authHeaders }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load staff");
+      setStaff(data.staff || []);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to load staff");
+    } finally {
+      setLoading(false);
+    }
+  }, [courseId, authHeaders]);
+
+  useEffect(() => {
+    fetchStaff();
+  }, [fetchStaff]);
+
+  const handleAddStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!usernameInput.trim()) return;
+    setSaving(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/admin/courses/staff", {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseId,
+          telegramUsername: usernameInput.trim(),
+          role: roleInput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to add staff");
+      setUsernameInput("");
+      setStatusMsg(
+        `@${data.member.telegram_username} እንደ ${ROLE_LABELS[roleInput]} ተመድቧል።`
+      );
+      await fetchStaff();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to add staff");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRoleChange = async (
+    member: StaffMember,
+    newRole: CourseStaffRole
+  ) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/courses/staff", {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseId,
+          telegramUsername: member.telegram_username,
+          role: newRole,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update role");
+      await fetchStaff();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to update role");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (member: StaffMember) => {
+    if (
+      !window.confirm(
+        `@${member.telegram_username} ከ"${courseTitle}" አስተባባሪነት ይነሳ?`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/courses/staff?id=${member.id}`,
+        { method: "DELETE", headers: authHeaders }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to remove staff");
+      await fetchStaff();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to remove staff");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+      <div>
+        <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+          <Users className="w-4 h-4 text-teal-700" />
+          የኮርስ አስተባባሪዎች (Staff Delegation) — {courseTitle}
+        </h4>
+        <p className="text-[11px] text-slate-600 mt-0.5">
+          በTelegram <span className="font-bold">@username</span> በመመደብ ለአቴንዳንስ ስካነር እና ለውጤት መዝጋቢ የተለያየ ፈቃድ ይስጡ። ግለሰቡ ቦቱን ሲከፍት በራስ-ሰር የአስተባባሪ ገጽ ይከፈትለታል።
+        </p>
+      </div>
+
+      {error && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-medium">
+          {error}
+        </div>
+      )}
+      {statusMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700 font-medium">
+          {statusMsg}
+        </div>
+      )}
+
+      <form
+        onSubmit={handleAddStaff}
+        className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-xl p-2.5"
+      >
+        <input
+          type="text"
+          placeholder="@username (ለምሳሌ: abebe_k)"
+          value={usernameInput}
+          onChange={(e) => setUsernameInput(e.target.value)}
+          className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+        />
+        <select
+          value={roleInput}
+          onChange={(e) => setRoleInput(e.target.value as CourseStaffRole)}
+          className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium bg-white"
+        >
+          <option value="attendance">📷 አቴንዳንስ ስካነር ብቻ</option>
+          <option value="grades">📊 ውጤት መዝጋቢ ብቻ</option>
+          <option value="both">⭐ ሁለቱም (Scan + Grades)</option>
+        </select>
+        <button
+          type="submit"
+          disabled={saving || !usernameInput.trim()}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-bold hover:bg-teal-800 disabled:opacity-50"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          መድብ
+        </button>
+      </form>
+
+      {loading ? (
+        <p className="text-xs text-slate-500 text-center py-2">በመጫን ላይ...</p>
+      ) : staff.length === 0 ? (
+        <p className="text-xs text-slate-500 text-center py-2">
+          ለዚህ ኮርስ የተመደበ አስተባባሪ የለም።
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          {staff.map((m) => (
+            <div
+              key={m.id}
+              className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Shield className="w-3.5 h-3.5 text-teal-600" />
+                <span className="font-bold text-slate-900">
+                  @{m.telegram_username}
+                </span>
+                {m.telegram_id ? (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                    Verified
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">
+                    Pending 1st login
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={m.role}
+                  disabled={saving}
+                  onChange={(e) =>
+                    handleRoleChange(m, e.target.value as CourseStaffRole)
+                  }
+                  className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-medium bg-slate-50"
+                >
+                  <option value="attendance">📷 አቴንዳንስ ስካነር</option>
+                  <option value="grades">📊 ውጤት መዝጋቢ</option>
+                  <option value="both">⭐ ሁለቱም</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(m)}
+                  disabled={saving}
+                  className="p-1 text-rose-500 hover:text-rose-700"
+                  title="አስተባባሪን አንሳ"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { verifyCourseAccess } from "@/lib/courseAccess";
 import { sendTelegramBotMessage } from "@/lib/telegramNotify";
 import { toEthiopianDate } from "@/lib/ethiopianCalendar";
 import {
@@ -144,11 +144,6 @@ async function loadCourseGradeData(courseId: number) {
 }
 
 export async function GET(request: Request) {
-  const auth = verifyAdminAccess(request);
-  if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   try {
     await ensureSchema();
     const { searchParams } = new URL(request.url);
@@ -161,6 +156,11 @@ export async function GET(request: Request) {
         { error: "Valid courseId is required" },
         { status: 400 }
       );
+    }
+
+    const auth = await verifyCourseAccess(request, courseId, "grades");
+    if (!auth.authorized) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const data = await loadCourseGradeData(courseId);
@@ -350,16 +350,30 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = verifyAdminAccess(request);
-  if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   try {
     await ensureSchema();
     const sql = getSql();
     const body = await request.json();
     const action = String(body.action || "");
+
+    let targetCourseId = Number(body.courseId || 0);
+    if (
+      !targetCourseId &&
+      (action === "update_assessment" || action === "delete_assessment") &&
+      body.assessmentId
+    ) {
+      const aRows = await sql`
+        SELECT course_id FROM course_assessments WHERE id = ${Number(body.assessmentId)} LIMIT 1
+      `;
+      if (aRows.length > 0) {
+        targetCourseId = Number(aRows[0].course_id);
+      }
+    }
+
+    const auth = await verifyCourseAccess(request, targetCourseId, "grades");
+    if (!auth.authorized) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     if (action === "add_assessment") {
       const courseId = Number(body.courseId);

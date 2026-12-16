@@ -155,6 +155,19 @@ export async function ensureSchema(): Promise<void> {
           UNIQUE (assessment_id, enrollment_id)
         )
       `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS course_staff (
+          id SERIAL PRIMARY KEY,
+          course_id INTEGER NOT NULL REFERENCES spiritual_courses(id) ON DELETE CASCADE,
+          telegram_username TEXT NOT NULL,
+          telegram_id TEXT,
+          role TEXT NOT NULL CHECK (role IN ('attendance', 'grades', 'both')),
+          added_by TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (course_id, telegram_username)
+        )
+      `;
     })().catch((err) => {
       schemaPromise = null;
       throw err;

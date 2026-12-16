@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { verifyCourseAccess } from "@/lib/courseAccess";
 import { toEthiopianDate, formatEthiopianTime } from "@/lib/ethiopianCalendar";
 import { formatClassDaysLabel } from "@/lib/courseTime";
 import {
@@ -30,11 +30,6 @@ function csvEscape(val: unknown): string {
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = verifyAdminAccess(req);
-    if (!auth.authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
     const url = new URL(req.url);
     const courseId = Number(url.searchParams.get("courseId"));
     const format = url.searchParams.get("format") || "report";
@@ -45,6 +40,11 @@ export async function GET(req: NextRequest) {
         { error: "courseId is required." },
         { status: 400 }
       );
+    }
+
+    const auth = await verifyCourseAccess(req, courseId, "attendance");
+    if (!auth.authorized) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     await ensureSchema();

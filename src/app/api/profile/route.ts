@@ -4,6 +4,7 @@ import {
   isTelegramAdmin,
   verifyTelegramInitData,
 } from "@/lib/telegramAuth";
+import { getStaffAssignmentsForUser } from "@/lib/courseAccess";
 import {
   AcademicProfilePayload,
   RED_FLAG_CGPA,
@@ -38,10 +39,16 @@ export async function GET(req: NextRequest) {
       LIMIT 1
     `;
 
+    const admin = isTelegramAdmin(tgUser.id);
+    const staffAssignments = admin
+      ? []
+      : await getStaffAssignmentsForUser(tgUser);
+
     return NextResponse.json({
       authenticated: true,
       telegramUser: tgUser,
-      isAdmin: isTelegramAdmin(tgUser.id),
+      isAdmin: admin,
+      staffAssignments,
       profile: rows[0] || null,
     });
   } catch (error) {

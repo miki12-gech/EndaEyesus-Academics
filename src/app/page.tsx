@@ -30,6 +30,8 @@ import {
 import AdminView from "@/components/AdminView";
 import CoursesStudentView from "@/components/CoursesStudentView";
 import StudentProfileView from "@/components/StudentProfileView";
+import StaffCoursesView from "@/components/StaffCoursesView";
+import type { StaffAssignment } from "@/lib/courseAccess";
 
 declare global {
   interface Window {
@@ -79,8 +81,11 @@ const INITIAL_FORM: AcademicProfilePayload = {
 export default function AcademicMiniAppPage() {
   const [initData, setInitData] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [staffAssignments, setStaffAssignments] = useState<StaffAssignment[]>(
+    []
+  );
   const [activeTab, setActiveTab] = useState<
-    "home" | "courses" | "academics" | "other" | "admin"
+    "home" | "courses" | "academics" | "other" | "admin" | "staff"
   >("home");
   const [highlightCourseCode, setHighlightCourseCode] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -142,6 +147,9 @@ export default function AcademicMiniAppPage() {
           if (requestedTab === "admin") {
             setActiveTab("admin");
           }
+        }
+        if (Array.isArray(data.staffAssignments)) {
+          setStaffAssignments(data.staffAssignments);
         }
         if (data.profile) {
           const p = data.profile as AcademicProfileRow;
@@ -449,10 +457,30 @@ export default function AcademicMiniAppPage() {
             <span>አድሚን</span>
           </button>
         )}
+
+        {!isAdmin && staffAssignments.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("staff")}
+            className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
+              activeTab === "staff"
+                ? "bg-teal-700 text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>አስተባባሪ</span>
+          </button>
+        )}
       </div>
 
       {activeTab === "admin" && isAdmin ? (
         <AdminView initData={initData} />
+      ) : activeTab === "staff" && !isAdmin && staffAssignments.length > 0 ? (
+        <StaffCoursesView
+          initData={initData}
+          staffAssignments={staffAssignments}
+        />
       ) : activeTab === "home" ? (
         <div className="space-y-3">
           <button
@@ -547,6 +575,29 @@ export default function AcademicMiniAppPage() {
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-amber-800 shrink-0" />
+            </button>
+          )}
+
+          {!isAdmin && staffAssignments.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("staff")}
+              className="w-full text-left bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 rounded-3xl p-4 border border-teal-200 shadow-sm transition flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="font-extrabold text-sm text-teal-950">
+                    የኮርስ አስተባባሪ ገጽ (Staff Portal)
+                  </h2>
+                  <p className="text-xs text-teal-800 mt-0.5">
+                    ለእርስዎ የተመደበውን የQR አቴንዳንስ ወይም ውጤት ለማስተዳደር ይግቡ
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-teal-800 shrink-0" />
             </button>
           )}
         </div>

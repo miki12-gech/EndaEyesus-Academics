@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { verifyCourseAccess } from "@/lib/courseAccess";
 import { evaluateQrCheckInWindow, getEthiopiaNow } from "@/lib/courseTime";
 import { notifyStudentCheckIn } from "@/lib/telegramNotify";
 
@@ -8,11 +8,6 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = verifyAdminAccess(req);
-    if (!auth.authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
     const body = (await req.json()) as {
       courseId?: number;
       qrText?: string;
@@ -27,6 +22,11 @@ export async function POST(req: NextRequest) {
         { error: "የQR ኮዱ ወይም ኮርሱ ትክክል አይደለም።" },
         { status: 400 }
       );
+    }
+
+    const auth = await verifyCourseAccess(req, courseId, "attendance");
+    if (!auth.authorized) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     // Parse "EEGG-BADGE:<badge_token>" or raw badge token

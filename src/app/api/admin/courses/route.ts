@@ -1,7 +1,13 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { verifyAdminAccess, verifyTelegramInitData } from "@/lib/telegramAuth";
+import {
+  extractInitDataFromRequest,
+  getStaffAssignmentsForUser,
+  roleAllows,
+  verifyCourseAccess,
+} from "@/lib/courseAccess";
 import { getEthiopiaNow, normalizeClassDays } from "@/lib/courseTime";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +15,25 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
+    let allowedCourseIds: Set<number> | null = null;
+    let attendanceAllowedIds: Set<number> | null = null;
+
     if (!auth.authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      const initData = extractInitDataFromRequest(req);
+      const tgUser = initData ? verifyTelegramInitData(initData) : null;
+      if (!tgUser) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      }
+      const assignments = await getStaffAssignmentsForUser(tgUser);
+      if (assignments.length === 0) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      }
+      allowedCourseIds = new Set(assignments.map((a) => a.courseId));
+      attendanceAllowedIds = new Set(
+        assignments
+          .filter((a) => roleAllows(a.role, "attendance"))
+          .map((a) => a.courseId)
+      );
     }
 
     await ensureSchema();
@@ -23,7 +46,7 @@ export async function GET(req: NextRequest) {
       ? sessionDateParam
       : today;
 
-    const courses = await sql`
+    const allCourses = await sql`
       SELECT
         c.id,
         c.title,
@@ -48,12 +71,18 @@ export async function GET(req: NextRequest) {
       ORDER BY c.is_active DESC, c.created_at DESC
     `;
 
+    const courses = allowedCourseIds
+      ? allCourses.filter((c) => allowedCourseIds!.has(Number(c.id)))
+      : allCourses;
+
     let roster: unknown[] = [];
     let heldDaysCount = 0;
 
     if (courseIdParam) {
       const cid = Number(courseIdParam);
-      if (!Number.isNaN(cid)) {
+      const canReadRoster =
+        !attendanceAllowedIds || attendanceAllowedIds.has(cid);
+      if (!Number.isNaN(cid) && canReadRoster) {
         const distinctDays = await sql`
           SELECT COUNT(DISTINCT session_date)::int AS cnt
           FROM course_attendance
@@ -189,11 +218,6 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const auth = verifyAdminAccess(req);
-    if (!auth.authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
     const body = (await req.json()) as {
       courseId?: number;
       action?:
@@ -224,6 +248,18 @@ export async function PATCH(req: NextRequest) {
         { error: "courseId is required." },
         { status: 400 }
       );
+    }
+
+    if (body.action === "manual_attendance") {
+      const staffAuth = await verifyCourseAccess(req, courseId, "attendance");
+      if (!staffAuth.authorized) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      }
+    } else {
+      const auth = verifyAdminAccess(req);
+      if (!auth.authorized) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      }
     }
 
     await ensureSchema();
