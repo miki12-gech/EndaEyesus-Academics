@@ -240,6 +240,38 @@ export default function AdminCoursesView({
   const [updatingEnrollmentId, setUpdatingEnrollmentId] = useState<
     number | null
   >(null);
+  const [editingEnrollmentId, setEditingEnrollmentId] = useState<number | null>(
+    null
+  );
+  const [editStudentName, setEditStudentName] = useState("");
+  const [editStudentPhone, setEditStudentPhone] = useState("");
+  const [savingStudentEdit, setSavingStudentEdit] = useState(false);
+
+  const handleSaveStudentEdit = async (enrollmentId: number) => {
+    if (!selectedCourseId || !editStudentName.trim()) return;
+    setSavingStudentEdit(true);
+    try {
+      const res = await fetch("/api/admin/courses", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          courseId: selectedCourseId,
+          action: "edit_enrollment",
+          enrollmentId,
+          fullName: editStudentName.trim(),
+          phoneNumber: editStudentPhone.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "ማስተካከል አልተቻለም።");
+      setEditingEnrollmentId(null);
+      await fetchCourses(selectedCourseId, activeDate);
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "ማስተካከል አልተቻለም።");
+    } finally {
+      setSavingStudentEdit(false);
+    }
+  };
   const [sortBy, setSortBy] = useState<CourseSortOption>("name");
   const [notifyAudience, setNotifyAudience] = useState<
     "all" | "absent_today" | "high_absent"
@@ -1362,9 +1394,63 @@ export default function AdminCoursesView({
                     }`}
                   >
                     <div>
-                      <p className="text-xs font-bold text-gibi-navy">
-                        {idx + 1}. {r.full_name}
-                      </p>
+                      {editingEnrollmentId === r.enrollment_id ? (
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <input
+                            type="text"
+                            value={editStudentName}
+                            onChange={(e) => setEditStudentName(e.target.value)}
+                            className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white w-44"
+                            placeholder="ሙሉ ስም"
+                          />
+                          <input
+                            type="text"
+                            value={editStudentPhone}
+                            onChange={(e) =>
+                              setEditStudentPhone(e.target.value)
+                            }
+                            className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white w-28"
+                            placeholder="ስልክ"
+                          />
+                          <button
+                            type="button"
+                            disabled={
+                              savingStudentEdit || !editStudentName.trim()
+                            }
+                            onClick={() =>
+                              handleSaveStudentEdit(r.enrollment_id)
+                            }
+                            className="px-2 py-1 rounded-lg bg-gibi-navy text-white text-[10px] font-bold disabled:opacity-50"
+                          >
+                            አስቀምጥ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingEnrollmentId(null)}
+                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 text-[10px] font-bold"
+                          >
+                            ተው
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-xs font-bold text-gibi-navy flex items-center gap-1.5">
+                          <span>
+                            {idx + 1}. {r.full_name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingEnrollmentId(r.enrollment_id);
+                              setEditStudentName(r.full_name);
+                              setEditStudentPhone(r.phone_number);
+                            }}
+                            title="ስም አስተካክል"
+                            className="text-slate-400 hover:text-gibi-navy"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        </p>
+                      )}
                       <p className="text-[11px] text-slate-500">
                         📞 {r.phone_number} • ✅ {present} • ⏰ {late} • ❌{" "}
                         {absent} • <b>{pct}%</b>

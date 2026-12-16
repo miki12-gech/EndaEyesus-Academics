@@ -438,3 +438,62 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const tgUser = resolveStudent(req);
+    if (!tgUser) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = (await req.json()) as {
+      courseId?: number;
+      fullName?: string;
+      phoneNumber?: string;
+    };
+
+    const courseId = Number(body.courseId);
+    const fullName = (body.fullName || "").trim();
+    const phoneNumber = (body.phoneNumber || "").trim();
+
+    if (!courseId || !fullName) {
+      return NextResponse.json(
+        { error: "እባክዎ ሙሉ ስምዎን ያስገቡ።" },
+        { status: 400 }
+      );
+    }
+
+    await ensureSchema();
+    const sql = getSql();
+    const telegramId = String(tgUser.id);
+
+    const updated = phoneNumber
+      ? await sql`
+          UPDATE course_enrollments
+          SET full_name = ${fullName}, phone_number = ${phoneNumber}
+          WHERE course_id = ${courseId} AND telegram_id = ${telegramId}
+          RETURNING id, full_name, phone_number
+        `
+      : await sql`
+          UPDATE course_enrollments
+          SET full_name = ${fullName}
+          WHERE course_id = ${courseId} AND telegram_id = ${telegramId}
+          RETURNING id, full_name, phone_number
+        `;
+
+    if (updated.length === 0) {
+      return NextResponse.json(
+        { error: "ምዝገባዎ አልተገኘም።" },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, enrollment: updated[0] });
+  } catch (error) {
+    console.error("Student courses PATCH error:", error);
+    return NextResponse.json(
+      { error: "ስም ማስተካከል አልተቻለም።" },
+      { status: 500 }
+    );
+  }
+}

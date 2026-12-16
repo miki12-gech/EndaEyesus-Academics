@@ -225,7 +225,10 @@ export async function PATCH(req: NextRequest) {
         | "toggle_active"
         | "manual_attendance"
         | "update_course"
-        | "migrate_enrollments";
+        | "migrate_enrollments"
+        | "edit_enrollment";
+      fullName?: string;
+      phoneNumber?: string;
       sourceCourseId?: number;
       enrollmentId?: number;
       status?: "present" | "late" | "absent";
@@ -424,6 +427,41 @@ export async function PATCH(req: NextRequest) {
       }
 
       return NextResponse.json({ ok: true });
+    }
+
+    if (body.action === "edit_enrollment") {
+      const enrollmentId = Number(body.enrollmentId);
+      const fullName = (body.fullName || "").trim();
+      const phoneNumber = (body.phoneNumber || "").trim();
+      if (!enrollmentId || !fullName) {
+        return NextResponse.json(
+          { error: "enrollmentId and fullName are required." },
+          { status: 400 }
+        );
+      }
+
+      const updated = phoneNumber
+        ? await sql`
+            UPDATE course_enrollments
+            SET full_name = ${fullName}, phone_number = ${phoneNumber}
+            WHERE id = ${enrollmentId} AND course_id = ${courseId}
+            RETURNING id, full_name, phone_number
+          `
+        : await sql`
+            UPDATE course_enrollments
+            SET full_name = ${fullName}
+            WHERE id = ${enrollmentId} AND course_id = ${courseId}
+            RETURNING id, full_name, phone_number
+          `;
+
+      if (updated.length === 0) {
+        return NextResponse.json(
+          { error: "ተማሪው አልተገኘም።" },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json({ ok: true, enrollment: updated[0] });
     }
 
     return NextResponse.json({ error: "Invalid action." }, { status: 400 });

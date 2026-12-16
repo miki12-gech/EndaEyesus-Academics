@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Pencil,
   QrCode,
   RefreshCw,
   ScanLine,
@@ -98,6 +99,40 @@ export default function CoursesStudentView({
   const [showBadgeCourseId, setShowBadgeCourseId] = useState<number | null>(
     null
   );
+  const [editingCourseId, setEditingCourseId] = useState<number | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const handleSaveEdit = async (courseId: number) => {
+    if (!editFullName.trim()) return;
+    setSavingEdit(true);
+    setError(null);
+    setBannerMsg(null);
+    try {
+      const res = await fetch("/api/courses", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(initData ? { "x-telegram-init-data": initData } : {}),
+        },
+        body: JSON.stringify({
+          courseId,
+          fullName: editFullName.trim(),
+          phoneNumber: editPhone.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "ስም ማስተካከል አልተቻለም።");
+      setEditingCourseId(null);
+      setBannerMsg("ስምዎ በተሳካ ሁኔታ ተስተካክሏል።");
+      await fetchCourses();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "ስም ማስተካከል አልተቻለም።");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   useEffect(() => {
     if (defaultFullName && !nameInput) setNameInput(defaultFullName);
@@ -408,17 +443,77 @@ export default function CoursesStudentView({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShowBadgeCourseId(showBadge ? null : c.id)
-                        }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gibi-navy text-white text-xs font-bold hover:bg-gibi-blue"
-                      >
-                        <QrCode className="w-3.5 h-3.5 text-gibi-gold" />
-                        {showBadge ? "QR ደብቅ" : "የኔ QR መታወቂያ"}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingCourseId === c.id) {
+                              setEditingCourseId(null);
+                            } else {
+                              setEditingCourseId(c.id);
+                              setEditFullName(enrollment.full_name);
+                              setEditPhone(enrollment.phone_number);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-100"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          ስም አስተካክል
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowBadgeCourseId(showBadge ? null : c.id)
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gibi-navy text-white text-xs font-bold hover:bg-gibi-blue"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-gibi-gold" />
+                          {showBadge ? "QR ደብቅ" : "የኔ QR መታወቂያ"}
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Inline Edit Name & Phone */}
+                    {editingCourseId === c.id && (
+                      <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3 space-y-2">
+                        <p className="text-xs font-bold text-slate-800">
+                          የተመዘገበውን ስም እና ስልክ ማስተካከያ
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={editFullName}
+                            onChange={(e) => setEditFullName(e.target.value)}
+                            placeholder="ሙሉ ስም (ከነ አባት)..."
+                            className="px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white"
+                          />
+                          <input
+                            type="tel"
+                            value={editPhone}
+                            onChange={(e) => setEditPhone(e.target.value)}
+                            placeholder="ስልክ ቁጥር..."
+                            className="px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={savingEdit || !editFullName.trim()}
+                            onClick={() => handleSaveEdit(c.id)}
+                            className="px-3 py-1.5 rounded-xl bg-gibi-navy text-white text-xs font-bold hover:bg-gibi-blue disabled:opacity-50"
+                          >
+                            {savingEdit ? "በማስቀመጥ ላይ..." : "አስቀምጥ"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCourseId(null)}
+                            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-bold"
+                          >
+                            ተው
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Personal QR Badge */}
                     {showBadge && (
