@@ -40,6 +40,24 @@ interface SpiritualCourse {
   held_days: number;
 }
 
+interface GradeSummaryItem {
+  title: string;
+  maxScore: number;
+  score: number;
+  isAttendance: boolean;
+}
+
+interface GradeSummary {
+  assessments: GradeSummaryItem[];
+  totalScore: number;
+  totalMax: number;
+  percentage: number;
+  letterGrade: string;
+  passed: boolean;
+  rank: number;
+  totalStudents: number;
+}
+
 interface Enrollment {
   id: number;
   course_id: number;
@@ -49,6 +67,7 @@ interface Enrollment {
   present_count: number;
   late_count: number;
   today_status: "present" | "late" | null;
+  gradeSummary?: GradeSummary | null;
 }
 
 interface CoursesStudentViewProps {
@@ -455,6 +474,64 @@ export default function CoursesStudentView({
                         </p>
                       </div>
                     </div>
+
+                    {/* Grade & Rank Card */}
+                    {enrollment.gradeSummary && (
+                      <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/80 to-white p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-extrabold text-slate-900">
+                              📊 የውጤት እና ደረጃ መግለጫ
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              ጠቅላላ:{" "}
+                              <span className="font-bold text-slate-900">
+                                {enrollment.gradeSummary.totalScore} /{" "}
+                                {enrollment.gradeSummary.totalMax}
+                              </span>{" "}
+                              ({enrollment.gradeSummary.percentage}%)
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold">
+                              🏆 ደረጃ: {enrollment.gradeSummary.rank}ኛ /{" "}
+                              {enrollment.gradeSummary.totalStudents}
+                            </span>
+                            <span
+                              className={`px-2.5 py-1 rounded-xl text-xs font-extrabold ${
+                                enrollment.gradeSummary.passed
+                                  ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                  : "bg-rose-100 text-rose-800 border border-rose-200"
+                              }`}
+                            >
+                              {enrollment.gradeSummary.letterGrade} ·{" "}
+                              {enrollment.gradeSummary.passed
+                                ? "አልፏል"
+                                : "ወድቋል"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {enrollment.gradeSummary.assessments.map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5"
+                            >
+                              <p className="text-[10px] text-slate-500 truncate">
+                                {item.title}
+                              </p>
+                              <p className="text-xs font-extrabold text-slate-900">
+                                {item.score}{" "}
+                                <span className="text-[10px] font-normal text-slate-400">
+                                  / {item.maxScore}
+                                </span>
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">

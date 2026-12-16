@@ -4,6 +4,11 @@ import { ensureSchema, getSql } from "@/lib/db";
 import { verifyTelegramInitData } from "@/lib/telegramAuth";
 import { evaluateQrCheckInWindow, getEthiopiaNow } from "@/lib/courseTime";
 import { notifyStudentCheckIn } from "@/lib/telegramNotify";
+import {
+  buildGradedRoster,
+  CourseAssessment,
+  GradeRosterInput,
+} from "@/lib/courseGrading";
 
 export const dynamic = "force-dynamic";
 
@@ -68,11 +73,111 @@ export async function GET(req: NextRequest) {
       WHERE e.telegram_id = ${telegramId}
     `;
 
+    const courseHeldDaysMap = new Map<number, number>();
+    for (const c of courses) {
+      courseHeldDaysMap.set(Number(c.id), Number(c.held_days || 0));
+    }
+
+    const enrichedEnrollments = await Promise.all(
+      enrollments.map(async (e) => {
+        const courseId = Number(e.course_id);
+        const assessmentsRaw = await sql`
+          SELECT id, course_id, title, max_score, is_attendance, sort_order
+          FROM course_assessments
+          WHERE course_id = ${courseId}
+          ORDER BY sort_order ASC, id ASC
+        `;
+
+        if (assessmentsRaw.length === 0) {
+          return { ...e, gradeSummary: null };
+        }
+
+        const assessments: CourseAssessment[] = assessmentsRaw.map((a) => ({
+          id: Number(a.id),
+          course_id: Number(a.course_id),
+          title: String(a.title),
+          max_score: Number(a.max_score),
+          is_attendance: Boolean(a.is_attendance),
+          sort_order: Number(a.sort_order),
+        }));
+
+        const rosterRaw = await sql`
+          SELECT
+            ce.id AS enrollment_id,
+            ce.full_name,
+            ce.phone_number,
+            ce.telegram_username,
+            (SELECT COUNT(*)::int FROM course_attendance a WHERE a.enrollment_id = ce.id AND a.status = 'present') AS present_count,
+            (SELECT COUNT(*)::int FROM course_attendance a WHERE a.enrollment_id = ce.id AND a.status = 'late') AS late_count
+          FROM course_enrollments ce
+          WHERE ce.course_id = ${courseId}
+        `;
+
+        const roster: GradeRosterInput[] = rosterRaw.map((r) => ({
+          enrollment_id: Number(r.enrollment_id),
+          full_name: String(r.full_name),
+          phone_number: String(r.phone_number),
+          telegram_username: r.telegram_username
+            ? String(r.telegram_username)
+            : null,
+          present_count: Number(r.present_count || 0),
+          late_count: Number(r.late_count || 0),
+        }));
+
+        const rawScoresRows = await sql`
+          SELECT s.assessment_id, s.enrollment_id, s.score
+          FROM course_scores s
+          INNER JOIN course_assessments ca ON ca.id = s.assessment_id
+          WHERE ca.course_id = ${courseId}
+        `;
+
+        const rawScores = rawScoresRows.map((s) => ({
+          assessment_id: Number(s.assessment_id),
+          enrollment_id: Number(s.enrollment_id),
+          score: Number(s.score || 0),
+        }));
+
+        const heldDaysCount = courseHeldDaysMap.get(courseId) || 0;
+        const gradedRoster = buildGradedRoster({
+          assessments,
+          roster,
+          rawScores,
+          heldDaysCount,
+        });
+
+        const myRow = gradedRoster.find(
+          (r) => r.enrollment_id === Number(e.id)
+        );
+        if (!myRow) {
+          return { ...e, gradeSummary: null };
+        }
+
+        return {
+          ...e,
+          gradeSummary: {
+            assessments: assessments.map((a) => ({
+              title: a.title,
+              maxScore: a.max_score,
+              score: myRow.scores[a.id] ?? 0,
+              isAttendance: a.is_attendance,
+            })),
+            totalScore: myRow.totalScore,
+            totalMax: myRow.totalMax,
+            percentage: myRow.percentage,
+            letterGrade: myRow.letterGrade,
+            passed: myRow.passed,
+            rank: myRow.rank,
+            totalStudents: gradedRoster.length,
+          },
+        };
+      })
+    );
+
     return NextResponse.json({
       ok: true,
       today,
       courses,
-      enrollments,
+      enrollments: enrichedEnrollments,
     });
   } catch (error) {
     console.error("Student courses GET error:", error);

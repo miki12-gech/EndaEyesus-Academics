@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowUpDown,
+  Award,
   Bell,
   BookOpen,
   Calendar,
@@ -22,6 +23,7 @@ import {
   XCircle,
 } from "lucide-react";
 import QrCodeImage from "@/components/QrCodeImage";
+import AdminCourseGradesPanel from "@/components/AdminCourseGradesPanel";
 import {
   ETHIOPIAN_MONTHS,
   formatEthiopianTime,
@@ -223,7 +225,7 @@ export default function AdminCoursesView({
   const [savingCourse, setSavingCourse] = useState(false);
 
   const [qrPanel, setQrPanel] = useState<
-    "none" | "enroll" | "session" | "notify" | "migrate"
+    "none" | "enroll" | "session" | "notify" | "migrate" | "grades"
   >("none");
   const [sourceCourseId, setSourceCourseId] = useState<string>("");
   const [migrating, setMigrating] = useState(false);
@@ -965,6 +967,20 @@ export default function AdminCoursesView({
                 <Bell className="w-3.5 h-3.5" />
                 ኖቲፊኬሽን
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setQrPanel(qrPanel === "grades" ? "none" : "grades")
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                  qrPanel === "grades"
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" />
+                ውጤት
+              </button>
               {courses.length > 1 && (
                 <button
                   type="button"
@@ -1060,6 +1076,14 @@ export default function AdminCoursesView({
                 ተማሪዎች ከስልካቸው &quot;Scan Class QR&quot; ብለው ይህን ሲቃኙ በሰዓቱ/ዘግይቷል ብሎ ይመዘግባቸዋል።
               </p>
             </div>
+          )}
+
+          {qrPanel === "grades" && (
+            <AdminCourseGradesPanel
+              courseId={selectedCourse.id}
+              courseTitle={selectedCourse.title}
+              authHeaders={authHeaders}
+            />
           )}
 
           {qrPanel === "migrate" && (

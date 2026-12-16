@@ -132,6 +132,29 @@ export async function ensureSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_course_attendance_course_date
         ON course_attendance (course_id, session_date)
       `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS course_assessments (
+          id SERIAL PRIMARY KEY,
+          course_id INTEGER NOT NULL REFERENCES spiritual_courses(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          max_score NUMERIC(6,2) NOT NULL DEFAULT 10,
+          is_attendance BOOLEAN NOT NULL DEFAULT FALSE,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS course_scores (
+          id SERIAL PRIMARY KEY,
+          assessment_id INTEGER NOT NULL REFERENCES course_assessments(id) ON DELETE CASCADE,
+          enrollment_id INTEGER NOT NULL REFERENCES course_enrollments(id) ON DELETE CASCADE,
+          score NUMERIC(6,2) NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (assessment_id, enrollment_id)
+        )
+      `;
     })().catch((err) => {
       schemaPromise = null;
       throw err;
