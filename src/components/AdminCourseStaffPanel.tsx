@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, Shield, Trash2, Users } from "lucide-react";
+import { Copy, Plus, Shield, Trash2, Users } from "lucide-react";
 import type { CourseStaffRole } from "@/lib/courseAccess";
 
 interface StaffMember {
@@ -143,16 +143,46 @@ export default function AdminCourseStaffPanel({
     }
   };
 
+  const handleCopyOfflineLink = async () => {
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(
+        `/api/admin/courses/offline-link?courseId=${courseId}`,
+        { headers: authHeaders }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to generate link");
+      const url = `${window.location.origin}/scan?courseId=${courseId}&token=${data.token}`;
+      await navigator.clipboard.writeText(url);
+      setStatusMsg(
+        "📲 የOffline ስካነር ሊንክ ተቀድቷል! ለአቴንዳንስ አስተባባሪው ይላኩት — በWi-Fi አንዴ ከፍቶ ዝርዝሩን ካወረደ በኋላ ያለ ኢንተርኔት (Offline) ስካን ማድረግ ይችላል።"
+      );
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to copy offline link");
+    }
+  };
+
   return (
     <div className="mt-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
-      <div>
-        <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-          <Users className="w-4 h-4 text-teal-700" />
-          የኮርስ አስተባባሪዎች (Staff Delegation) — {courseTitle}
-        </h4>
-        <p className="text-[11px] text-slate-600 mt-0.5">
-          በTelegram <span className="font-bold">@username</span> በመመደብ ለአቴንዳንስ ስካነር እና ለውጤት መዝጋቢ የተለያየ ፈቃድ ይስጡ። ግለሰቡ ቦቱን ሲከፍት በራስ-ሰር የአስተባባሪ ገጽ ይከፈትለታል።
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+            <Users className="w-4 h-4 text-teal-700" />
+            የኮርስ አስተባባሪዎች (Staff Delegation) — {courseTitle}
+          </h4>
+          <p className="text-[11px] text-slate-600 mt-0.5">
+            በTelegram <span className="font-bold">@username</span> በመመደብ ለአቴንዳንስ ስካነር እና ለውጤት መዝጋቢ የተለያየ ፈቃድ ይስጡ። ግለሰቡ ቦቱን ሲከፍት በራስ-ሰር የአስተባባሪ ገጽ ይከፈትለታል።
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopyOfflineLink}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-teal-300 text-teal-800 text-xs font-bold hover:bg-teal-100"
+        >
+          <Copy className="w-3.5 h-3.5" />
+          Offline ስካነር ሊንክ ቅዳ
+        </button>
       </div>
 
       {error && (

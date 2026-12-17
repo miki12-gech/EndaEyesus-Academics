@@ -81,13 +81,23 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       );
     }
-    const enrollment = enrollRows[0];
+    let enrollment = enrollRows[0];
 
     if (Number(enrollment.course_id) !== courseId) {
-      return NextResponse.json(
-        { error: `❌ ${enrollment.full_name} የተመዘገበው/ችው በሌላ ኮርስ ላይ ነው!` },
-        { status: 400 }
-      );
+      const sameStudentRows = await sql`
+        SELECT id, course_id, telegram_id, full_name, phone_number
+        FROM course_enrollments
+        WHERE course_id = ${courseId}
+          AND telegram_id = ${enrollment.telegram_id}
+        LIMIT 1
+      `;
+      if (sameStudentRows.length === 0) {
+        return NextResponse.json(
+          { error: `❌ ${enrollment.full_name} በዚህ ኮርስ አልተመዘገበም/ችም!` },
+          { status: 400 }
+        );
+      }
+      enrollment = sameStudentRows[0];
     }
 
     const { dateStr: today } = getEthiopiaNow();

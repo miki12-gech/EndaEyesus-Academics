@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { ensureSchema, getSql } from "@/lib/db";
 import {
   TelegramWebAppUser,
@@ -135,4 +136,32 @@ export async function verifyCourseAccess(
     role: match.role,
     label: tgUser.username ? `@${tgUser.username}` : tgUser.first_name,
   };
+}
+
+function getOfflineSecret(): string {
+  return (
+    process.env.TELEGRAM_BOT_TOKEN ||
+    process.env.ADMIN_DASHBOARD_PIN ||
+    "eegg-offline-scanner-fallback"
+  );
+}
+
+export function createOfflineScannerToken(courseId: number): string {
+  return crypto
+    .createHmac("sha256", getOfflineSecret())
+    .update(`offline-scan:${courseId}`)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+export function verifyOfflineScannerToken(
+  courseId: number,
+  token: string
+): boolean {
+  if (!courseId || !token) return false;
+  const expected = createOfflineScannerToken(courseId);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(token.trim(), "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }

@@ -65,6 +65,7 @@ interface Enrollment {
   full_name: string;
   phone_number: string;
   badge_token: string;
+  primary_badge_token?: string;
   present_count: number;
   late_count: number;
   today_status: "present" | "late" | null;
@@ -522,14 +523,14 @@ export default function CoursesStudentView({
                           የግል የአቴንዳንስ መታወቂያ (Personal QR Badge)
                         </p>
                         <QrCodeImage
-                          value={`EEGG-BADGE:${enrollment.badge_token}`}
+                          value={`EEGG-BADGE:${enrollment.primary_badge_token || enrollment.badge_token}`}
                           size={190}
                         />
                         <p className="text-xs font-bold">
                           {enrollment.full_name}
                         </p>
                         <p className="text-[10px] text-blue-200">
-                          በበር ላይ ለአስተባባሪው ያሳዩ (Screenshot ማድረግ ይችላሉ)
+                          በበር ላይ ለአስተባባሪው ያሳዩ (Screenshot ማድረግ ይችላሉ — ለሁሉም ኮርሶች የሚያገለግል ቋሚ QR ነው)
                         </p>
                       </div>
                     )}

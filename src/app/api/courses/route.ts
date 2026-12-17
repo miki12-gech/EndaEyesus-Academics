@@ -73,6 +73,17 @@ export async function GET(req: NextRequest) {
       WHERE e.telegram_id = ${telegramId}
     `;
 
+    const firstBadgeRows = await sql`
+      SELECT badge_token
+      FROM course_enrollments
+      WHERE telegram_id = ${telegramId}
+      ORDER BY id ASC
+      LIMIT 1
+    `;
+    const primaryBadgeToken = firstBadgeRows[0]?.badge_token
+      ? String(firstBadgeRows[0].badge_token)
+      : null;
+
     const courseHeldDaysMap = new Map<number, number>();
     for (const c of courses) {
       courseHeldDaysMap.set(Number(c.id), Number(c.held_days || 0));
@@ -89,7 +100,11 @@ export async function GET(req: NextRequest) {
         `;
 
         if (assessmentsRaw.length === 0) {
-          return { ...e, gradeSummary: null };
+          return {
+            ...e,
+            primary_badge_token: primaryBadgeToken || e.badge_token,
+            gradeSummary: null,
+          };
         }
 
         const assessments: CourseAssessment[] = assessmentsRaw.map((a) => ({
@@ -149,11 +164,16 @@ export async function GET(req: NextRequest) {
           (r) => r.enrollment_id === Number(e.id)
         );
         if (!myRow) {
-          return { ...e, gradeSummary: null };
+          return {
+            ...e,
+            primary_badge_token: primaryBadgeToken || e.badge_token,
+            gradeSummary: null,
+          };
         }
 
         return {
           ...e,
+          primary_badge_token: primaryBadgeToken || e.badge_token,
           gradeSummary: {
             assessments: assessments.map((a) => ({
               title: a.title,
