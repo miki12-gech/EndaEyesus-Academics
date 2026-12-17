@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     };
 
     const enrollRows = await sql`
-      SELECT id, course_id, telegram_id, full_name, phone_number
+      SELECT id, course_id, telegram_id, full_name, phone_number, approval_status
       FROM course_enrollments
       WHERE badge_token = ${badgeToken}
       LIMIT 1
@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
 
     if (Number(enrollment.course_id) !== courseId) {
       const sameStudentRows = await sql`
-        SELECT id, course_id, telegram_id, full_name, phone_number
+        SELECT id, course_id, telegram_id, full_name, phone_number, approval_status
         FROM course_enrollments
         WHERE course_id = ${courseId}
           AND telegram_id = ${enrollment.telegram_id}
@@ -98,6 +98,13 @@ export async function POST(req: NextRequest) {
         );
       }
       enrollment = sameStudentRows[0];
+    }
+
+    if (enrollment.approval_status === "pending") {
+      return NextResponse.json(
+        { error: `⏳ የ${enrollment.full_name} ምዝገባ ገና አልጸደቀም (Pending Approval)!` },
+        { status: 403 }
+      );
     }
 
     const { dateStr: today } = getEthiopiaNow();

@@ -162,11 +162,32 @@ export async function ensureSchema(): Promise<void> {
           course_id INTEGER NOT NULL REFERENCES spiritual_courses(id) ON DELETE CASCADE,
           telegram_username TEXT NOT NULL,
           telegram_id TEXT,
-          role TEXT NOT NULL CHECK (role IN ('attendance', 'grades', 'both')),
+          role TEXT NOT NULL CHECK (role IN ('attendance', 'grades', 'approvals', 'both')),
           added_by TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           UNIQUE (course_id, telegram_username)
         )
+      `;
+
+      await sql`
+        ALTER TABLE spiritual_courses
+        ADD COLUMN IF NOT EXISTS course_round INTEGER NOT NULL DEFAULT 1
+      `;
+      await sql`
+        ALTER TABLE spiritual_courses
+        ADD COLUMN IF NOT EXISTS require_approval BOOLEAN NOT NULL DEFAULT FALSE
+      `;
+      await sql`
+        ALTER TABLE course_enrollments
+        ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'approved'
+      `;
+      await sql`
+        ALTER TABLE course_staff
+        DROP CONSTRAINT IF EXISTS course_staff_role_check
+      `;
+      await sql`
+        ALTER TABLE course_staff
+        ADD CONSTRAINT course_staff_role_check CHECK (role IN ('attendance', 'grades', 'approvals', 'both'))
       `;
     })().catch((err) => {
       schemaPromise = null;

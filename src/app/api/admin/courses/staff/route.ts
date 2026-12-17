@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       Number.isNaN(courseId) ||
       !username ||
       !/^[a-z0-9_]{3,32}$/i.test(username) ||
-      !["attendance", "grades", "both"].includes(role)
+      !["attendance", "grades", "approvals", "both"].includes(role)
     ) {
       return NextResponse.json(
         {

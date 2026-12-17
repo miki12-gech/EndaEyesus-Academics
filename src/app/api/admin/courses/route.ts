@@ -60,11 +60,14 @@ export async function GET(req: NextRequest) {
         c.duration_minutes,
         c.class_days,
         c.enroll_code,
+        c.course_round,
+        c.require_approval,
         c.active_session_code,
         TO_CHAR(c.active_session_date, 'YYYY-MM-DD') AS active_session_date,
         c.is_active,
         c.created_at,
-        (SELECT COUNT(*)::int FROM course_enrollments e WHERE e.course_id = c.id) AS enrolled_count,
+        (SELECT COUNT(*)::int FROM course_enrollments e WHERE e.course_id = c.id AND e.approval_status = 'approved') AS enrolled_count,
+        (SELECT COUNT(*)::int FROM course_enrollments e WHERE e.course_id = c.id AND e.approval_status = 'pending') AS pending_count,
         (SELECT COUNT(*)::int FROM course_attendance a WHERE a.course_id = c.id AND a.session_date = ${today} AND a.status = 'present') AS today_present,
         (SELECT COUNT(*)::int FROM course_attendance a WHERE a.course_id = c.id AND a.session_date = ${today} AND a.status = 'late') AS today_late
       FROM spiritual_courses c
@@ -144,6 +147,8 @@ export async function POST(req: NextRequest) {
       earlyMinutes?: number;
       durationMinutes?: number;
       classDays?: number[];
+      courseRound?: number;
+      requireApproval?: boolean;
     };
 
     const title = (body.title || "").trim();
@@ -171,6 +176,8 @@ export async function POST(req: NextRequest) {
     const enrollCode = crypto.randomBytes(4).toString("hex").toUpperCase();
     const sessionCode = crypto.randomBytes(4).toString("hex").toUpperCase();
     const { dateStr: today } = getEthiopiaNow();
+    const courseRound = Number(body.courseRound) === 2 ? 2 : 1;
+    const requireApproval = Boolean(body.requireApproval);
 
     const created = await sql`
       INSERT INTO spiritual_courses (
@@ -185,6 +192,8 @@ export async function POST(req: NextRequest) {
         duration_minutes,
         class_days,
         enroll_code,
+        course_round,
+        require_approval,
         active_session_code,
         active_session_date
       )
@@ -200,6 +209,8 @@ export async function POST(req: NextRequest) {
         ${durationMinutes},
         ${JSON.stringify(classDays)}::jsonb,
         ${enrollCode},
+        ${courseRound},
+        ${requireApproval},
         ${sessionCode},
         ${today}
       )
@@ -243,6 +254,8 @@ export async function PATCH(req: NextRequest) {
       earlyMinutes?: number;
       durationMinutes?: number;
       classDays?: number[];
+      courseRound?: number;
+      requireApproval?: boolean;
     };
 
     const courseId = Number(body.courseId);
@@ -282,6 +295,8 @@ export async function PATCH(req: NextRequest) {
         Number(body.durationMinutes ?? 90)
       );
       const classDays = normalizeClassDays(body.classDays);
+      const courseRound = Number(body.courseRound) === 2 ? 2 : 1;
+      const requireApproval = Boolean(body.requireApproval);
 
       if (!title || !startDate || !endDate) {
         return NextResponse.json(
@@ -302,7 +317,9 @@ export async function PATCH(req: NextRequest) {
           grace_minutes = ${graceMinutes},
           early_minutes = ${earlyMinutes},
           duration_minutes = ${durationMinutes},
-          class_days = ${JSON.stringify(classDays)}::jsonb
+          class_days = ${JSON.stringify(classDays)}::jsonb,
+          course_round = ${courseRound},
+          require_approval = ${requireApproval}
         WHERE id = ${courseId}
         RETURNING *
       `;

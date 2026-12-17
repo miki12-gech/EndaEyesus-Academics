@@ -38,6 +38,8 @@ interface SpiritualCourse {
   duration_minutes?: number;
   class_days?: number[];
   enroll_code: string;
+  course_round?: number;
+  require_approval?: boolean;
   held_days: number;
 }
 
@@ -66,6 +68,7 @@ interface Enrollment {
   phone_number: string;
   badge_token: string;
   primary_badge_token?: string;
+  approval_status?: string;
   present_count: number;
   late_count: number;
   today_status: "present" | "late" | null;
@@ -104,6 +107,7 @@ export default function CoursesStudentView({
   const [editFullName, setEditFullName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [roundFilter, setRoundFilter] = useState<"all" | 1 | 2>("all");
 
   const handleSaveEdit = async (courseId: number) => {
     if (!editFullName.trim()) return;
@@ -303,7 +307,48 @@ export default function CoursesStudentView({
         </div>
       ) : (
         <div className="space-y-3">
-          {courses.map((c) => {
+          <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setRoundFilter("all")}
+              className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-bold transition ${
+                roundFilter === "all"
+                  ? "bg-gibi-navy text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              ሁሉም ({courses.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setRoundFilter(1)}
+              className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-bold transition ${
+                roundFilter === 1
+                  ? "bg-emerald-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              🌱 1ኛ ዙር (ጀማሪ)
+            </button>
+            <button
+              type="button"
+              onClick={() => setRoundFilter(2)}
+              className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-bold transition ${
+                roundFilter === 2
+                  ? "bg-violet-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              🎓 2ኛ ዙር (Advanced)
+            </button>
+          </div>
+          {courses
+            .filter(
+              (c) =>
+                roundFilter === "all" ||
+                (Number(c.course_round) === 2 ? 2 : 1) === roundFilter
+            )
+            .map((c) => {
             const enrollment = enrollments.find((e) => e.course_id === c.id);
             const isHighlighted =
               highlightEnrollCode &&
@@ -329,13 +374,32 @@ export default function CoursesStudentView({
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <h3 className="font-extrabold text-sm text-gibi-navy">
                         {c.title}
                       </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          Number(c.course_round) === 2
+                            ? "bg-violet-100 text-violet-800"
+                            : "bg-sky-100 text-sky-800"
+                        }`}
+                      >
+                        {Number(c.course_round) === 2
+                          ? "🎓 2ኛ ዙር"
+                          : "🌱 1ኛ ዙር"}
+                      </span>
                       {enrollment && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                          ✓ ተመዝግበዋል
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            enrollment.approval_status === "pending"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-800"
+                          }`}
+                        >
+                          {enrollment.approval_status === "pending"
+                            ? "⏳ በመጠባበቅ ላይ"
+                            : "✓ ተመዝግበዋል"}
                         </span>
                       )}
                     </div>
@@ -394,6 +458,16 @@ export default function CoursesStudentView({
                 )}
 
                 {enrollment ? (
+                  enrollment.approval_status === "pending" ? (
+                    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-1.5">
+                      <p className="font-extrabold">
+                        ⏳ ምዝገባዎ የአስተባባሪዎችን ፈቃድ በመጠባበቅ ላይ ነው (Pending Approval)
+                      </p>
+                      <p className="text-[11px] text-amber-900">
+                        ይህ 2ኛ ዙር / ፈቃድ የሚጠይቅ ኮርስ ስለሆነ፣ አስተባባሪዎች ሲያጸድቁት በTelegram መልዕክት ይደርስዎታል እና QR መታወቂያዎ ይከፈታል።
+                      </p>
+                    </div>
+                  ) : (
                   <div className="space-y-3">
                     {/* Today's Status */}
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-3">
@@ -629,6 +703,7 @@ export default function CoursesStudentView({
                       </div>
                     )}
                   </div>
+                  )
                 ) : (
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">
                     <p className="text-xs font-bold text-gibi-navy">

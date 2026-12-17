@@ -3,15 +3,19 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Award,
+  Bell,
   CheckCircle2,
   Clock,
   Printer,
   RefreshCw,
   ScanLine,
+  Send,
   ShieldCheck,
+  UserCheck,
   XCircle,
 } from "lucide-react";
 import AdminCourseGradesPanel from "@/components/AdminCourseGradesPanel";
+import AdminCourseApprovalsPanel from "@/components/AdminCourseApprovalsPanel";
 import { playScanFeedback } from "@/lib/scanSound";
 import { getEthiopiaNow } from "@/lib/courseTime";
 import type { StaffAssignment } from "@/lib/courseAccess";
@@ -49,6 +53,44 @@ export default function StaffCoursesView({
   const canGrade =
     currentAssignment?.role === "grades" ||
     currentAssignment?.role === "both";
+  const canApprove =
+    currentAssignment?.role === "approvals" ||
+    currentAssignment?.role === "both";
+
+  const [notifyAudience, setNotifyAudience] = useState<
+    "all" | "absent_today" | "high_absent"
+  >("all");
+  const [notifyMessage, setNotifyMessage] = useState("");
+  const [sendingNotify, setSendingNotify] = useState(false);
+  const [notifyResult, setNotifyResult] = useState<string | null>(null);
+
+  const handleSendCourseNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCourseId) return;
+    setSendingNotify(true);
+    setNotifyResult(null);
+    try {
+      const res = await fetch("/api/admin/courses/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          courseId: selectedCourseId,
+          audience: notifyAudience,
+          customMessage: notifyMessage.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "መላክ አልተቻለም።");
+      setNotifyResult(`✅ ${data.sent} ተማሪዎች ተልኳል (${data.failed} አልተላከም)።`);
+      setNotifyMessage("");
+    } catch (err: unknown) {
+      setNotifyResult(
+        err instanceof Error ? `❌ ${err.message}` : "❌ መላክ አልተቻለም።"
+      );
+    } finally {
+      setSendingNotify(false);
+    }
+  };
 
   const [sessionDate, setSessionDate] = useState<string>(
     () => getEthiopiaNow().dateStr
@@ -228,7 +270,9 @@ export default function StaffCoursesView({
                 ? "📷 አቴንዳንስ ስካነር"
                 : currentAssignment.role === "grades"
                   ? "📊 ውጤት መዝጋቢ"
-                  : "⭐ አቴንዳንስ እና ውጤት"}
+                  : currentAssignment.role === "approvals"
+                    ? "✅ ምዝገባ አጽዳቂ እና መልዕክት"
+                    : "⭐ ሙሉ አስተባባሪ"}
             </span>
           )}
         </div>
@@ -428,6 +472,68 @@ export default function StaffCoursesView({
             courseTitle={currentAssignment.courseTitle}
             authHeaders={authHeaders}
           />
+        </div>
+      )}
+
+      {/* Approvals & Notifications Section */}
+      {canApprove && currentAssignment && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+            <div className="flex items-center gap-1.5 mb-1">
+              <UserCheck className="w-4 h-4 text-violet-700" />
+              <h3 className="text-sm font-extrabold text-slate-900">
+                ምዝገባ ማጽደቂያ እና በትህትና ማሰናበቻ — {currentAssignment.courseTitle}
+              </h3>
+            </div>
+            <AdminCourseApprovalsPanel
+              courseId={currentAssignment.courseId}
+              courseTitle={currentAssignment.courseTitle}
+              authHeaders={authHeaders}
+            />
+          </div>
+
+          <form
+            onSubmit={handleSendCourseNotification}
+            className="bg-white rounded-3xl border border-indigo-200 p-4 shadow-sm space-y-3"
+          >
+            <h3 className="text-sm font-extrabold text-indigo-950 flex items-center gap-1.5">
+              <Bell className="w-4 h-4 text-indigo-600" />
+              የTelegram ኖቲፊኬሽን ላክ — {currentAssignment.courseTitle}
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={notifyAudience}
+                onChange={(e) =>
+                  setNotifyAudience(
+                    e.target.value as "all" | "absent_today" | "high_absent"
+                  )
+                }
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-white"
+              >
+                <option value="all">ለሁሉም የኮርሱ ተማሪዎች</option>
+                <option value="absent_today">ዛሬ ለቀሩት ብቻ</option>
+                <option value="high_absent">ብዙ ቀን ለቀሩት (≥ 25%)</option>
+              </select>
+            </div>
+            <textarea
+              rows={3}
+              placeholder="ተጨማሪ መልዕክት (አማራጭ)..."
+              value={notifyMessage}
+              onChange={(e) => setNotifyMessage(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+            {notifyResult && (
+              <p className="text-xs font-bold text-indigo-900">{notifyResult}</p>
+            )}
+            <button
+              type="submit"
+              disabled={sendingNotify}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {sendingNotify ? "በመላክ ላይ..." : "መልዕክት ላክ"}
+            </button>
+          </form>
         </div>
       )}
     </div>

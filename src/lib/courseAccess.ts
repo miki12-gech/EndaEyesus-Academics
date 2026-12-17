@@ -6,7 +6,7 @@ import {
   verifyTelegramInitData,
 } from "@/lib/telegramAuth";
 
-export type CourseStaffRole = "attendance" | "grades" | "both";
+export type CourseStaffRole = "attendance" | "grades" | "approvals" | "both";
 
 export interface StaffAssignment {
   courseId: number;
@@ -31,7 +31,7 @@ export function extractInitDataFromRequest(request: Request): string {
 
 export function roleAllows(
   staffRole: string,
-  requiredRole: "attendance" | "grades"
+  requiredRole: "attendance" | "grades" | "approvals"
 ): boolean {
   return staffRole === "both" || staffRole === requiredRole;
 }
@@ -93,7 +93,7 @@ export async function getStaffAssignmentsForUser(
 export async function verifyCourseAccess(
   request: Request,
   courseId: number,
-  requiredRole: "attendance" | "grades"
+  requiredRole: "attendance" | "grades" | "approvals"
 ): Promise<{
   authorized: boolean;
   isSuperAdmin: boolean;

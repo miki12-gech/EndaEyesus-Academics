@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { verifyCourseAccess } from "@/lib/courseAccess";
 import { getEthiopiaNow } from "@/lib/courseTime";
 import { formatEthiopianTime, toEthiopianDate } from "@/lib/ethiopianCalendar";
 import { sendTelegramBotMessage } from "@/lib/telegramNotify";
@@ -16,11 +16,6 @@ function escHtml(val: unknown): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = verifyAdminAccess(req);
-    if (!auth.authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
     const body = (await req.json()) as {
       courseId?: number;
       audience?: "all" | "absent_today" | "high_absent";
@@ -36,6 +31,11 @@ export async function POST(req: NextRequest) {
         { error: "courseId is required." },
         { status: 400 }
       );
+    }
+
+    const auth = await verifyCourseAccess(req, courseId, "approvals");
+    if (!auth.authorized) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     await ensureSchema();

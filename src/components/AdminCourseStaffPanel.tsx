@@ -23,7 +23,8 @@ interface AdminCourseStaffPanelProps {
 const ROLE_LABELS: Record<CourseStaffRole, string> = {
   attendance: "📷 አቴንዳንስ ስካነር (Attendance)",
   grades: "📊 ውጤት መዝጋቢ (Grades)",
-  both: "⭐ ሁለቱም (Attendance + Grades)",
+  approvals: "✅ ምዝገባ አጽዳቂ እና መልዕክት ላኪ (Approvals)",
+  both: "⭐ ሁሉም (Coordinator)",
 };
 
 export default function AdminCourseStaffPanel({
@@ -214,7 +215,8 @@ export default function AdminCourseStaffPanel({
         >
           <option value="attendance">📷 አቴንዳንስ ስካነር ብቻ</option>
           <option value="grades">📊 ውጤት መዝጋቢ ብቻ</option>
-          <option value="both">⭐ ሁለቱም (Scan + Grades)</option>
+          <option value="approvals">✅ ምዝገባ አጽዳቂ እና መልዕክት ላኪ</option>
+          <option value="both">⭐ ሁሉም (Scan + Grades + Approvals)</option>
         </select>
         <button
           type="submit"
@@ -266,7 +268,8 @@ export default function AdminCourseStaffPanel({
                 >
                   <option value="attendance">📷 አቴንዳንስ ስካነር</option>
                   <option value="grades">📊 ውጤት መዝጋቢ</option>
-                  <option value="both">⭐ ሁለቱም</option>
+                  <option value="approvals">✅ ምዝገባ አጽዳቂ &amp; መልዕክት</option>
+                  <option value="both">⭐ ሁሉም</option>
                 </select>
                 <button
                   type="button"

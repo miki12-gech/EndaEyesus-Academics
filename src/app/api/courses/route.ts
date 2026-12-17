@@ -56,6 +56,8 @@ export async function GET(req: NextRequest) {
         c.duration_minutes,
         c.class_days,
         c.enroll_code,
+        c.course_round,
+        c.require_approval,
         c.is_active,
         (SELECT COUNT(DISTINCT a.session_date)::int FROM course_attendance a WHERE a.course_id = c.id) AS held_days
       FROM spiritual_courses c
@@ -282,6 +284,7 @@ export async function POST(req: NextRequest) {
       }
 
       const badgeToken = crypto.randomBytes(8).toString("hex").toUpperCase();
+      const initialApproval = course.require_approval ? "pending" : "approved";
 
       const enrolled = await sql`
         INSERT INTO course_enrollments (
@@ -290,7 +293,8 @@ export async function POST(req: NextRequest) {
           telegram_username,
           full_name,
           phone_number,
-          badge_token
+          badge_token,
+          approval_status
         )
         VALUES (
           ${course.id},
@@ -298,7 +302,8 @@ export async function POST(req: NextRequest) {
           ${tgUser.username || null},
           ${fullName},
           ${phoneNumber},
-          ${badgeToken}
+          ${badgeToken},
+          ${initialApproval}
         )
         ON CONFLICT (course_id, telegram_id) DO UPDATE SET
           full_name = EXCLUDED.full_name,
@@ -307,10 +312,14 @@ export async function POST(req: NextRequest) {
         RETURNING *
       `;
 
+      const isPending = enrolled[0]?.approval_status === "pending";
+
       return NextResponse.json({
         ok: true,
         enrollment: enrolled[0],
-        message: `🎉 በ"${course.title}" ኮርስ ላይ በተሳካ ሁኔታ ተመዝግበዋል!`,
+        message: isPending
+          ? `⏳ ምዝገባዎ ለ"${course.title}" ተልኳል! የኮርሱ አስተባባሪዎች ሲያጸድቁት በTelegram መልዕክት ይደርስዎታል።`
+          : `🎉 በ"${course.title}" ኮርስ ላይ በተሳካ ሁኔታ ተመዝግበዋል!`,
       });
     }
 
@@ -406,6 +415,12 @@ export async function POST(req: NextRequest) {
         );
       }
       const enrollment = enrollRows[0];
+      if (enrollment.approval_status === "pending") {
+        return NextResponse.json(
+          { error: "⏳ ምዝገባዎ ገና በአስተባባሪዎች አልጸደቀም (Pending Approval)።" },
+          { status: 403 }
+        );
+      }
 
       const existing = await sql`
         SELECT status FROM course_attendance

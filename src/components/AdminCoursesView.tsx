@@ -19,12 +19,14 @@ import {
   Send,
   Sparkles,
   Trash2,
+  UserCheck,
   Users,
   XCircle,
 } from "lucide-react";
 import QrCodeImage from "@/components/QrCodeImage";
 import AdminCourseGradesPanel from "@/components/AdminCourseGradesPanel";
 import AdminCourseStaffPanel from "@/components/AdminCourseStaffPanel";
+import AdminCourseApprovalsPanel from "@/components/AdminCourseApprovalsPanel";
 import {
   ETHIOPIAN_MONTHS,
   formatEthiopianTime,
@@ -62,10 +64,13 @@ interface CourseRow {
   duration_minutes?: number;
   class_days?: number[];
   enroll_code: string;
+  course_round?: number;
+  require_approval?: boolean;
   active_session_code: string | null;
   active_session_date: string | null;
   is_active: boolean;
   enrolled_count: number;
+  pending_count?: number;
   today_present: number;
   today_late: number;
 }
@@ -98,6 +103,8 @@ interface CourseDraft {
   earlyMinutes: string;
   durationMinutes: string;
   classDays: number[];
+  courseRound: number;
+  requireApproval: boolean;
 }
 
 interface AdminCoursesViewProps {
@@ -186,6 +193,8 @@ function makeInitialDraft(): CourseDraft {
     earlyMinutes: "60",
     durationMinutes: "90",
     classDays: [...ALL_WEEKDAYS],
+    courseRound: 1,
+    requireApproval: false,
   };
 }
 
@@ -203,6 +212,8 @@ function draftFromCourse(course: CourseRow): CourseDraft {
     earlyMinutes: String(course.early_minutes ?? 60),
     durationMinutes: String(course.duration_minutes ?? 90),
     classDays: normalizeClassDays(course.class_days),
+    courseRound: Number(course.course_round) === 2 ? 2 : 1,
+    requireApproval: Boolean(course.require_approval),
   };
 }
 
@@ -226,7 +237,7 @@ export default function AdminCoursesView({
   const [savingCourse, setSavingCourse] = useState(false);
 
   const [qrPanel, setQrPanel] = useState<
-    "none" | "enroll" | "session" | "notify" | "migrate" | "grades" | "staff"
+    "none" | "enroll" | "session" | "notify" | "migrate" | "grades" | "staff" | "approvals"
   >("none");
   const [sourceCourseId, setSourceCourseId] = useState<string>("");
   const [migrating, setMigrating] = useState(false);
@@ -368,6 +379,8 @@ export default function AdminCoursesView({
             earlyMinutes: Number(draft.earlyMinutes),
             durationMinutes: Number(draft.durationMinutes),
             classDays: draft.classDays,
+            courseRound: draft.courseRound,
+            requireApproval: draft.requireApproval,
           }),
         });
         const data = await res.json();
@@ -389,6 +402,8 @@ export default function AdminCoursesView({
             earlyMinutes: Number(draft.earlyMinutes),
             durationMinutes: Number(draft.durationMinutes),
             classDays: draft.classDays,
+            courseRound: draft.courseRound,
+            requireApproval: draft.requireApproval,
           }),
         });
         const data = await res.json();
@@ -774,6 +789,40 @@ export default function AdminCoursesView({
 
               <div>
                 <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                  የኮርስ ዙር (Round)
+                </label>
+                <select
+                  value={draft.courseRound}
+                  onChange={(e) => {
+                    const r = Number(e.target.value) === 2 ? 2 : 1;
+                    setDraft({
+                      ...draft,
+                      courseRound: r,
+                      requireApproval: r === 2 ? true : draft.requireApproval,
+                    });
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-xl bg-white"
+                >
+                  <option value={1}>🌱 1ኛ ዙር (Round 1 - መደበኛ)</option>
+                  <option value={2}>🎓 2ኛ ዙር (Round 2 - Advanced)</option>
+                </select>
+              </div>
+
+              <div className="flex items-end pb-1">
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draft.requireApproval}
+                    onChange={(e) =>
+                      setDraft({ ...draft, requireApproval: e.target.checked })
+                    }
+                  />
+                  🔒 የአስተባባሪ ፈቃድ ይጠይቅ (Approval)
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">
                   የመዘግየት ገደብ (Grace Min)
                 </label>
                 <input
@@ -1028,6 +1077,25 @@ export default function AdminCoursesView({
                 <Users className="w-3.5 h-3.5" />
                 አስተባባሪዎች
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setQrPanel(qrPanel === "approvals" ? "none" : "approvals")
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                  qrPanel === "approvals"
+                    ? "bg-violet-700 text-white border-violet-700"
+                    : "bg-violet-50 text-violet-900 border-violet-200 hover:bg-violet-100"
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                ማጽደቂያ
+                {(selectedCourse.pending_count ?? 0) > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
+                    {selectedCourse.pending_count}
+                  </span>
+                )}
+              </button>
               {courses.length > 1 && (
                 <button
                   type="button"
@@ -1138,6 +1206,15 @@ export default function AdminCoursesView({
               courseId={selectedCourse.id}
               courseTitle={selectedCourse.title}
               authHeaders={authHeaders}
+            />
+          )}
+
+          {qrPanel === "approvals" && (
+            <AdminCourseApprovalsPanel
+              courseId={selectedCourse.id}
+              courseTitle={selectedCourse.title}
+              authHeaders={authHeaders}
+              onUpdated={() => fetchCourses(selectedCourse.id, activeDate)}
             />
           )}
 
