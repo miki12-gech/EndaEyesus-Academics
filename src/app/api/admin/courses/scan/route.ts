@@ -1,3 +1,4 @@
+import { audited } from "@/lib/adminAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { verifyCourseAccess } from "@/lib/courseAccess";
@@ -6,7 +7,7 @@ import { notifyStudentCheckIn } from "@/lib/telegramNotify";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       courseId?: number;
@@ -124,7 +125,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existing = await sql`
+    const status = windowCheck.status;
+
+    const inserted = await sql`
+      INSERT INTO course_attendance (course_id, enrollment_id, session_date, status, method)
+      VALUES (${courseId}, ${enrollment.id}, ${targetDate}, ${status}, 'usher_scan')
+      ON CONFLICT (course_id, enrollment_id, session_date) DO NOTHING
+      RETURNING id
+    `;
+
+    const existing = inserted.length ? [] : await sql`
       SELECT status, checked_in_at
       FROM course_attendance
       WHERE course_id = ${courseId}
@@ -133,6 +143,9 @@ export async function POST(req: NextRequest) {
       LIMIT 1
     `;
 
+    if (!inserted.length && !existing.length) {
+      return NextResponse.json({ error: "መዝገቡ ተቀይሯል። ድጋሚ ይሞክሩ።" }, { status: 409 });
+    }
     if (existing.length > 0) {
       return NextResponse.json({
         ok: true,
@@ -142,13 +155,6 @@ export async function POST(req: NextRequest) {
         message: `ℹ️ ${enrollment.full_name} ቀድሞ ተመዝግቧል (${existing[0].status === "present" ? "በሰዓቱ" : "ዘግይቷል"})።`,
       });
     }
-
-    const status = windowCheck.status;
-
-    await sql`
-      INSERT INTO course_attendance (course_id, enrollment_id, session_date, status, method)
-      VALUES (${courseId}, ${enrollment.id}, ${targetDate}, ${status}, 'usher_scan')
-    `;
 
     await notifyStudentCheckIn({
       telegramId: enrollment.telegram_id ? String(enrollment.telegram_id) : null,
@@ -176,3 +182,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = audited("scan", handlePOST);

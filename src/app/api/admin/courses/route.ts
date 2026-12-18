@@ -1,3 +1,4 @@
+import { audited } from "@/lib/adminAudit";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
@@ -129,7 +130,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
     if (!auth.authorized) {
@@ -227,7 +228,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       courseId?: number;
@@ -420,9 +421,10 @@ export async function PATCH(req: NextRequest) {
       const enrollmentId = Number(body.enrollmentId);
       const targetDate = body.sessionDate || today;
       const status = body.status || "present";
-      if (!enrollmentId) {
+      if (!Number.isSafeInteger(enrollmentId) || enrollmentId < 1 ||
+          !["absent", "present", "late"].includes(status) || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
         return NextResponse.json(
-          { error: "enrollmentId is required." },
+          { error: "Invalid attendance details." },
           { status: 400 }
         );
       }
@@ -435,12 +437,18 @@ export async function PATCH(req: NextRequest) {
             AND session_date = ${targetDate}
         `;
       } else {
-        await sql`
+        const changed = await sql`
           INSERT INTO course_attendance (course_id, enrollment_id, session_date, status, method)
-          VALUES (${courseId}, ${enrollmentId}, ${targetDate}, ${status}, 'manual')
+          SELECT course_id, id, ${targetDate}::date, ${status}, 'manual'
+          FROM course_enrollments
+          WHERE course_id = ${courseId} AND id = ${enrollmentId} AND approval_status = 'approved'
           ON CONFLICT (course_id, enrollment_id, session_date)
           DO UPDATE SET status = EXCLUDED.status, method = 'manual', checked_in_at = NOW()
+          RETURNING id
         `;
+        if (!changed.length) {
+          return NextResponse.json({ error: "የጸደቀ የኮርስ ምዝገባ አልተገኘም።" }, { status: 404 });
+        }
       }
 
       return NextResponse.json({ ok: true });
@@ -491,7 +499,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
     if (!auth.authorized) {
@@ -519,3 +527,9 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const POST = audited("create_course", handlePOST);
+
+export const PATCH = audited("course.action", handlePATCH);
+
+export const DELETE = audited("delete_course", handleDELETE);

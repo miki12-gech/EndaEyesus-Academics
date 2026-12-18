@@ -113,11 +113,10 @@ export function shiftYmd(ymd: string, deltaDays: number): string {
   return new Date(ms + deltaDays * 86400000).toISOString().slice(0, 10);
 }
 
-export function getEthiopiaNow(): {
+export function getEthiopiaNow(now = new Date()): {
   dateStr: string;
   minutesSinceMidnight: number;
 } {
-  const now = new Date();
   // Ethiopia is UTC+3 year-round (no DST)
   const ethMs = now.getTime() + 3 * 60 * 60 * 1000;
   const eth = new Date(ethMs);
@@ -305,4 +304,39 @@ export function formatTime12h(hhmm: string): string {
   const period = h >= 12 ? "PM" : "AM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+export type OfflineCourse = Parameters<typeof evaluateQrCheckInWindow>[0] & {
+  id: number;
+  title: string;
+};
+
+// A delayed upload must use the capture instant for BOTH the date and
+// the clock. Passing yesterday as a target against today's clock would
+// invoke the historical attendance path and skip time limits.
+export function evaluateOfflineCheckIn(
+  course: OfflineCourse,
+  scannedAtIso: string | undefined,
+  sessionDate?: string,
+  nowMs = Date.now()
+) {
+  const scannedAt = new Date(scannedAtIso ?? "");
+  if (!Number.isFinite(scannedAt.getTime()) || scannedAt.toISOString() !== scannedAtIso ||
+      scannedAt.getTime() > nowMs) {
+    return { error: "የምዝገባው ሰዓት ትክክል አይደለም። የስልኩን ሰዓት ይፈትሹ።" };
+  }
+  const capture = getEthiopiaNow(scannedAt);
+  if (sessionDate !== undefined && sessionDate !== capture.dateStr) {
+    return { error: "የምዝገባ ቀኑ ከስካኑ ሰዓት ጋር አይዛመድም።" };
+  }
+  if (!course.start_date || !course.end_date || !course.class_time ||
+      course.is_active == null || !Array.isArray(course.class_days) ||
+      course.early_minutes == null || course.duration_minutes == null || course.grace_minutes == null) {
+    return { error: "የኮርሱ መርሐግብር አልተሟላም። ዝርዝሩን ያድሱ።" };
+  }
+  const result = evaluateQrCheckInWindow(course, capture.dateStr, capture);
+  if (!result.allowed || !result.status) {
+    return { error: result.message || "ምዝገባው ዝግ ነው።" };
+  }
+  return { status: result.status, dateStr: capture.dateStr, scannedAt };
 }

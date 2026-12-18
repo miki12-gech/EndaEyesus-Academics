@@ -46,7 +46,6 @@ export default function QrCodeImage({
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={dataUrl}
       alt="QR Code"

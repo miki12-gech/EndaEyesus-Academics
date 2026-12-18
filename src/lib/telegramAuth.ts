@@ -34,7 +34,10 @@ export function verifyTelegramInitData(initData: string): TelegramWebAppUser | n
   try {
     const params = new URLSearchParams(initData);
     const hash = params.get("hash");
-    if (!hash) return null;
+    if (!hash || !/^[a-f0-9]{64}$/.test(hash)) return null;
+    const now = Math.floor(Date.now() / 1000);
+    const issued = Number(params.get("auth_date"));
+    if (!Number.isSafeInteger(issued) || issued > now + 60 || now - issued > 86400) return null;
 
     params.delete("hash");
     const entries = Array.from(params.entries()).sort(([a], [b]) =>
@@ -78,18 +81,7 @@ export function verifyAdminAccess(request: Request): {
   authorized: boolean;
   adminLabel?: string;
 } {
-  let queryInitData = "";
-  let queryPin = "";
-  try {
-    const url = new URL(request.url);
-    queryInitData = url.searchParams.get("initData") || "";
-    queryPin = url.searchParams.get("pin") || "";
-  } catch {
-    // Ignore malformed URL
-  }
-
-  const initData =
-    request.headers.get("x-telegram-init-data") || queryInitData;
+  const initData = request.headers.get("x-telegram-init-data");
   if (initData) {
     const tgUser = verifyTelegramInitData(initData);
     if (tgUser && isTelegramAdmin(tgUser.id)) {
@@ -102,11 +94,45 @@ export function verifyAdminAccess(request: Request): {
     }
   }
 
-  const providedPin = request.headers.get("x-admin-pin") || queryPin;
+  const providedPin = request.headers.get("x-admin-pin");
   const configuredPin = process.env.ADMIN_DASHBOARD_PIN || "";
-  if (configuredPin && providedPin && providedPin === configuredPin) {
+  if (configuredPin && providedPin && matchesSecret(providedPin, configuredPin)) {
     return { authorized: true, adminLabel: "Admin PIN" };
   }
 
   return { authorized: false };
+}
+
+export function matchesSecret(value: string | null, expected: string | undefined) {
+  if (!value || !expected) return false;
+  const digest = (input: string) => crypto.createHash("sha256").update(input).digest();
+  return crypto.timingSafeEqual(digest(value), digest(expected));
+}
+
+export function signScope(scope: string) {
+  const key = process.env.TELEGRAM_BOT_TOKEN;
+  if (!key) throw new Error("Missing signing key");
+  return crypto.createHmac("sha256", key).update(scope).digest("base64url");
+}
+
+const reportPaths = new Set(["/api/admin/export", "/api/admin/report", "/api/admin/courses/report"]);
+
+export function createReportLink(path: string, query: string) {
+  if (!reportPaths.has(path)) return null;
+  const params = new URLSearchParams(query);
+  for (const key of params.keys()) {
+    if (!["dept", "mode", "courseId", "format", "sort"].includes(key)) return null;
+  }
+  params.set("expires", String(Date.now() + 60000));
+  params.set("ticket", signScope(`report:${path}?${params}`));
+  return `${path}?${params}`;
+}
+
+export function verifyReportLink(request: Request) {
+  const { pathname, searchParams } = new URL(request.url);
+  const ticket = searchParams.get("ticket");
+  if (request.method !== "GET" || !reportPaths.has(pathname) || !ticket ||
+      !(Number(searchParams.get("expires")) > Date.now())) return false;
+  searchParams.delete("ticket");
+  return matchesSecret(ticket, signScope(`report:${pathname}?${searchParams}`));
 }

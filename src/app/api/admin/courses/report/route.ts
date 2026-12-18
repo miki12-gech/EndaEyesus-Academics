@@ -1,3 +1,5 @@
+import { csvEscape } from "@/lib/csv";
+import { verifyReportLink } from "@/lib/telegramAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { verifyCourseAccess } from "@/lib/courseAccess";
@@ -20,14 +22,6 @@ function esc(val: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-function csvEscape(val: unknown): string {
-  const str = String(val ?? "");
-  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
@@ -43,7 +37,7 @@ export async function GET(req: NextRequest) {
     }
 
     const auth = await verifyCourseAccess(req, courseId, "attendance");
-    if (!auth.authorized) {
+    if (!auth.authorized && !verifyReportLink(req)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

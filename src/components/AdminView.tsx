@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  LayoutDashboard,
+  History,
   Download,
   GraduationCap,
   RefreshCw,
@@ -20,6 +22,7 @@ import {
   Trash2,
   BookOpen,
 } from "lucide-react";
+import AdminOperations from "@/components/AdminOperations";
 import AdminCoursesView from "@/components/AdminCoursesView";
 import {
   ACADEMIC_YEARS,
@@ -64,8 +67,8 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
   const [onlyRedFlag, setOnlyRedFlag] = useState(false);
   const [onlyTutors, setOnlyTutors] = useState(false);
   const [adminSection, setAdminSection] = useState<
-    "students" | "departments" | "links" | "courses"
-  >("students");
+    "overview" | "students" | "departments" | "links" | "courses" | "history"
+  >("overview");
   const [leaderMode, setLeaderMode] = useState(true);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [activeLeaderLink, setActiveLeaderLink] = useState<{
@@ -108,6 +111,7 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initData, adminPin]);
 
+  const [visibleCount, setVisibleCount] = useState(25);
   const filteredRecords = useMemo(() => {
     return records.filter((r) => {
       if (onlyRedFlag && !r.is_red_flag) return false;
@@ -147,41 +151,45 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
     onlyTutors,
   ]);
 
-  const buildAuthQuery = (extraDept?: string, mode?: string) => {
-    const params = new URLSearchParams();
-    if (initData) params.set("initData", initData);
-    else if (adminPin) params.set("pin", adminPin);
-    if (extraDept) params.set("dept", extraDept);
-    if (mode) params.set("mode", mode);
-    const qs = params.toString();
-    return qs ? `?${qs}` : "";
+  useEffect(() => {
+    setVisibleCount(25);
+    setExpandedId(null);
+  }, [filteredRecords]);
+
+  const [reportError, setReportError] = useState("");
+  const openReport = async (path: string, params: URLSearchParams) => {
+    setReportError("");
+    const tg = initData ? window.Telegram?.WebApp : undefined;
+    // Open synchronously before the request to preserve browser user activation.
+    const popup = tg?.openLink ? null : window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    try {
+      if (!popup && !tg?.openLink) throw new Error("እባክዎ አዲስ መስኮት እንዲከፈት ይፍቀዱ።");
+      const res = await fetch("/api/admin/report-link", {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ path, query: params.toString() }),
+      });
+      if (!res.ok) throw new Error("ሪፖርቱን መክፈት አልተቻለም። እንደገና ይግቡ።");
+      const { url } = await res.json();
+      if (popup) popup.location.replace(url);
+      else tg?.openLink?.(window.location.origin + url);
+    } catch (err) {
+      popup?.close();
+      setReportError((err as Error).message);
+    }
   };
 
   const handleExportCsv = async (deptKey?: string, mode?: string) => {
     setExporting(true);
     try {
-      const tg = (
-        window as unknown as {
-          Telegram?: {
-            WebApp?: {
-              openLink?: (url: string) => void;
-            };
-          };
-        }
-      ).Telegram?.WebApp;
-
-      const query = buildAuthQuery(deptKey, mode);
-      const exportUrl = `${window.location.origin}/api/admin/export${query}`;
-
-      // Inside Telegram WebApp, open external browser so file download works reliably
-      if (tg?.openLink && initData) {
-        tg.openLink(exportUrl);
-        return;
-      }
-
       const fetchParams = new URLSearchParams();
       if (deptKey) fetchParams.set("dept", deptKey);
       if (mode) fetchParams.set("mode", mode);
+      if (initData && window.Telegram?.WebApp?.openLink) {
+        await openReport("/api/admin/export", fetchParams);
+        return;
+      }
       const fetchQs = fetchParams.toString();
       const fetchUrl = `/api/admin/export${fetchQs ? `?${fetchQs}` : ""}`;
       const res = await fetch(fetchUrl, { headers: authHeaders });
@@ -202,29 +210,17 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
         window.URL.revokeObjectURL(url);
       }, 500);
     } catch (err) {
-      alert((err as Error).message);
+      setReportError((err as Error).message);
     } finally {
       setExporting(false);
     }
   };
 
   const handlePrint = (deptKey?: string, mode?: string) => {
-    const reportUrl = `${window.location.origin}/api/admin/report${buildAuthQuery(deptKey, mode)}`;
-    const tg = (
-      window as unknown as {
-        Telegram?: {
-          WebApp?: {
-            openLink?: (url: string) => void;
-          };
-        };
-      }
-    ).Telegram?.WebApp;
-
-    if (tg?.openLink && initData) {
-      tg.openLink(reportUrl);
-    } else {
-      window.open(reportUrl, "_blank", "noopener,noreferrer");
-    }
+    const params = new URLSearchParams();
+    if (deptKey) params.set("dept", deptKey);
+    if (mode) params.set("mode", mode);
+    void openReport("/api/admin/report", params);
   };
 
   const handleGenerateLeaderLink = async (
@@ -278,6 +274,9 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
 
   return (
     <div className="space-y-4">
+      {reportError && <div role="alert" className="sticky top-2 z-20 rounded-xl bg-red-50 p-3 text-sm text-red-800">
+        {reportError} <button type="button" className="underline" onClick={() => setReportError("")}>ዝጋ</button>
+      </div>}
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-gibi-navy text-white p-4 rounded-2xl shadow-sm">
         <div className="flex items-center gap-2.5">
@@ -317,6 +316,12 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
           </button>
         </div>
       </div>
+
+      {error && (
+        <div role="alert" className="bg-red-50 text-red-700 border border-red-200 p-4 rounded-2xl text-sm">
+          {error}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -387,67 +392,32 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
         </button>
       </div>
 
-      {/* Section Navigation (Clean 4-Tab Switcher) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
-        <button
-          type="button"
-          onClick={() => setAdminSection("students")}
-          className={`py-2.5 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-            adminSection === "students"
-              ? "bg-gibi-navy text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          <Users className="w-4 h-4 shrink-0" />
-          <span>ተማሪዎች ({records.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAdminSection("departments")}
-          className={`py-2.5 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-            adminSection === "departments"
-              ? "bg-gibi-navy text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          <GraduationCap className="w-4 h-4 shrink-0" />
-          <span>ክፍላት</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAdminSection("links")}
-          className={`py-2.5 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-            adminSection === "links"
-              ? "bg-emerald-700 text-white shadow-sm"
-              : "text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
-          }`}
-        >
-          <KeyRound className="w-4 h-4 shrink-0" />
-          <span>መዳረሻ ሊንክ</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAdminSection("courses")}
-          className={`py-2.5 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-            adminSection === "courses"
-              ? "bg-gibi-blue text-white shadow-sm"
-              : "text-gibi-blue bg-blue-50 hover:bg-blue-100"
-          }`}
-        >
-          <BookOpen className="w-4 h-4 shrink-0" />
-          <span>ኮርሶች (QR)</span>
-        </button>
-      </div>
-
+      <div className="grid gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav aria-label="የአድሚን ምናሌ" className="grid grid-cols-3 gap-1 self-start rounded-2xl border bg-white p-2 shadow-sm lg:sticky lg:top-4 lg:grid-cols-1">
+          {([
+            ["overview", "ማጠቃለያ", LayoutDashboard],
+            ["students", "ተማሪዎች", Users],
+            ["departments", "ክፍላት", GraduationCap],
+            ["courses", "ኮርሶች", BookOpen],
+            ["links", "መዳረሻ ሊንክ", KeyRound],
+            ["history", "የድርጊት ታሪክ", History],
+          ] as const).map(([section, title, Icon]) => (
+            <button key={section} type="button" onClick={() => setAdminSection(section)}
+              aria-current={adminSection === section ? "page" : undefined}
+              className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-bold sm:flex-row sm:gap-2 sm:text-sm lg:justify-start lg:px-3 ${adminSection === section ? "bg-gibi-navy text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+              <Icon size={18} />{title}
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0 space-y-4">
+          {(adminSection === "overview" || adminSection === "history") && (
+            <AdminOperations headers={authHeaders} history={adminSection === "history"} />
+          )}
       {/* SECTION: Spiritual Courses & QR Attendance */}
       {adminSection === "courses" && (
         <AdminCoursesView
           authHeaders={authHeaders}
-          buildAuthQuery={() => buildAuthQuery()}
-          initData={initData}
+          openReport={openReport}
         />
       )}
 
@@ -1067,12 +1037,6 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
       </div>
 
       {/* Error / Loading / Records */}
-      {error && (
-        <div className="bg-red-50 text-red-700 border border-red-200 p-4 rounded-2xl text-sm">
-          {error}
-        </div>
-      )}
-
       {loading ? (
         <div className="text-center py-10 text-slate-500 text-sm">
           መረጃዎችን በማምጣት ላይ...
@@ -1086,7 +1050,7 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
           <p className="text-xs text-slate-500 px-1">
             ውጤት፦ <b>{filteredRecords.length}</b> ተማሪዎች/አገልጋዮች
           </p>
-          {filteredRecords.map((r) => {
+          {filteredRecords.slice(0, visibleCount).map((r) => {
             const isExpanded = expandedId === r.id;
             return (
               <div
@@ -1189,10 +1153,18 @@ export default function AdminView({ initData, adminPin }: AdminViewProps) {
               </div>
             );
           })}
+          {visibleCount < filteredRecords.length && (
+            <button type="button" className="min-h-11 w-full rounded-xl border bg-white font-bold text-gibi-blue"
+              onClick={() => setVisibleCount(count => count + 25)}>
+              ተጨማሪ አሳይ ({filteredRecords.length - visibleCount})
+            </button>
+          )}
         </div>
       )}
       </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }

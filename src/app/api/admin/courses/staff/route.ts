@@ -1,3 +1,4 @@
+import { audited } from "@/lib/adminAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { verifyAdminAccess } from "@/lib/telegramAuth";
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const auth = verifyAdminAccess(req);
   if (!auth.authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   const auth = verifyAdminAccess(req);
   if (!auth.authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
@@ -127,3 +128,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const POST = audited("assign_staff", handlePOST);
+
+export const DELETE = audited("remove_staff", handleDELETE);

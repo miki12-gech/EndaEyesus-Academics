@@ -109,8 +109,7 @@ interface CourseDraft {
 
 interface AdminCoursesViewProps {
   authHeaders: Record<string, string>;
-  buildAuthQuery: () => string;
-  initData?: string;
+  openReport: (path: string, params: URLSearchParams) => Promise<void>;
 }
 
 function EthiopianDatePicker({
@@ -219,8 +218,7 @@ function draftFromCourse(course: CourseRow): CourseDraft {
 
 export default function AdminCoursesView({
   authHeaders,
-  buildAuthQuery,
-  initData,
+  openReport,
 }: AdminCoursesViewProps) {
   const [loading, setLoading] = useState(true);
   const [courses, setCourses] = useState<CourseRow[]>([]);
@@ -580,19 +578,9 @@ export default function AdminCoursesView({
   };
 
   const openCourseExport = (courseId: number, format: "report" | "csv") => {
-    const baseQ = buildAuthQuery();
-    const sep = baseQ ? "&" : "?";
-    const url = `${window.location.origin}/api/admin/courses/report${baseQ}${sep}courseId=${courseId}&format=${format}&sort=${encodeURIComponent(sortBy)}`;
-    const tg = (
-      window as unknown as {
-        Telegram?: { WebApp?: { openLink?: (u: string) => void } };
-      }
-    ).Telegram?.WebApp;
-    if (tg?.openLink && initData) {
-      tg.openLink(url);
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
+    void openReport("/api/admin/courses/report", new URLSearchParams({
+      courseId: String(courseId), format, sort: sortBy,
+    }));
   };
 
   const activeDateEth = toEthiopianDate(activeDate);
@@ -1203,6 +1191,7 @@ export default function AdminCoursesView({
 
           {qrPanel === "staff" && (
             <AdminCourseStaffPanel
+              key={selectedCourse.id}
               courseId={selectedCourse.id}
               courseTitle={selectedCourse.title}
               authHeaders={authHeaders}

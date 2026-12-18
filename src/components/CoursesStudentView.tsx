@@ -261,7 +261,7 @@ export default function CoursesStudentView({
             <BookOpen className="w-4 h-4 text-gibi-blue" />
             መንፈሳዊ ኮርሶች እና QR አቴንዳንስ
           </h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5">
             ይመዝገቡ፣ የግል QR መታወቂያዎን ያግኙ እና ዕለታዊ ክትትልዎን ይከታተሉ
           </p>
         </div>
@@ -269,7 +269,7 @@ export default function CoursesStudentView({
           <button
             type="button"
             onClick={fetchCourses}
-            className="p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+            className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
             title="አድስ"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -277,10 +277,10 @@ export default function CoursesStudentView({
           <button
             type="button"
             onClick={handleSelfScan}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gibi-navy text-white text-xs font-bold hover:bg-gibi-blue shadow-sm"
+            className="inline-flex min-h-11 items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gibi-navy text-white text-xs font-bold hover:bg-gibi-blue shadow-sm"
           >
             <ScanLine className="w-4 h-4 text-gibi-gold" />
-            Scan Class QR
+            የክፍሉን QR ቃኝ
           </button>
         </div>
       </div>
@@ -292,7 +292,7 @@ export default function CoursesStudentView({
       )}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-800 p-3.5 rounded-2xl text-xs font-bold">
+        <div role="alert" className="bg-red-50 border border-red-200 text-red-800 p-3.5 rounded-2xl text-xs font-bold">
           {error}
         </div>
       )}
@@ -301,6 +301,8 @@ export default function CoursesStudentView({
         <div className="bg-white rounded-3xl p-8 text-center text-xs text-slate-500 border border-slate-200">
           ኮርሶችን በማምጣት ላይ...
         </div>
+      ) : error && !courses.length ? (
+        <button type="button" onClick={fetchCourses} className="min-h-11 rounded-xl border bg-white px-4 text-sm font-bold text-gibi-navy">ድጋሚ ሞክር</button>
       ) : courses.length === 0 ? (
         <div className="bg-white rounded-3xl p-8 text-center text-xs text-slate-500 border border-slate-200">
           በአሁኑ ጊዜ ክፍት የሆነ መንፈሳዊ ኮርስ የለም።
@@ -379,7 +381,7 @@ export default function CoursesStudentView({
                         {c.title}
                       </h3>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-xs font-bold ${
                           Number(c.course_round) === 2
                             ? "bg-violet-100 text-violet-800"
                             : "bg-sky-100 text-sky-800"
@@ -391,7 +393,7 @@ export default function CoursesStudentView({
                       </span>
                       {enrollment && (
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-full text-xs font-bold ${
                             enrollment.approval_status === "pending"
                               ? "bg-amber-100 text-amber-800"
                               : "bg-emerald-100 text-emerald-800"
@@ -409,12 +411,12 @@ export default function CoursesStudentView({
                       </p>
                     )}
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-gibi-blue">
+                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-gibi-blue">
                     {c.total_days} ቀናት
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-xl">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl">
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-gibi-blue" />
                     {toEthiopianDate(startStr).formatted} →{" "}
@@ -443,7 +445,7 @@ export default function CoursesStudentView({
                 </div>
 
                 {today && today < startStr ? (
-                  <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                  <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
                     📅 ኮርሱ ገና አልተጀመረም — የሚጀምረው{" "}
                     {toEthiopianDate(startStr).formatted} (
                     {getEthiopianWeekdayName(startStr)}) ነው።
@@ -451,7 +453,7 @@ export default function CoursesStudentView({
                 ) : (
                   today &&
                   !isScheduledClassDay(today, c.class_days) && (
-                    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
                       ℹ️ ዛሬ ({getEthiopianWeekdayName(today)}) መደበኛ የኮርሱ ቀን አይደለም።
                     </p>
                   )
@@ -463,7 +465,7 @@ export default function CoursesStudentView({
                       <p className="font-extrabold">
                         ⏳ ምዝገባዎ የአስተባባሪዎችን ፈቃድ በመጠባበቅ ላይ ነው (Pending Approval)
                       </p>
-                      <p className="text-[11px] text-amber-900">
+                      <p className="text-xs text-amber-900">
                         ይህ 2ኛ ዙር / ፈቃድ የሚጠይቅ ኮርስ ስለሆነ፣ አስተባባሪዎች ሲያጸድቁት በTelegram መልዕክት ይደርስዎታል እና QR መታወቂያዎ ይከፈታል።
                       </p>
                     </div>
@@ -603,7 +605,7 @@ export default function CoursesStudentView({
                         <p className="text-xs font-bold">
                           {enrollment.full_name}
                         </p>
-                        <p className="text-[10px] text-blue-200">
+                        <p className="text-xs text-blue-200">
                           በበር ላይ ለአስተባባሪው ያሳዩ (Screenshot ማድረግ ይችላሉ — ለሁሉም ኮርሶች የሚያገለግል ቋሚ QR ነው)
                         </p>
                       </div>
@@ -612,7 +614,7 @@ export default function CoursesStudentView({
                     {/* Attendance Summary */}
                     <div className="grid grid-cols-4 gap-2 text-center">
                       <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2">
-                        <p className="text-[10px] text-emerald-700 font-semibold flex items-center justify-center gap-0.5">
+                        <p className="text-xs text-emerald-700 font-semibold flex items-center justify-center gap-0.5">
                           <CheckCircle2 className="w-3 h-3" /> በሰዓቱ
                         </p>
                         <p className="text-base font-extrabold text-emerald-800">
@@ -620,7 +622,7 @@ export default function CoursesStudentView({
                         </p>
                       </div>
                       <div className="bg-amber-50 border border-amber-200 rounded-xl p-2">
-                        <p className="text-[10px] text-amber-700 font-semibold flex items-center justify-center gap-0.5">
+                        <p className="text-xs text-amber-700 font-semibold flex items-center justify-center gap-0.5">
                           <Clock className="w-3 h-3" /> ዘግይቷል
                         </p>
                         <p className="text-base font-extrabold text-amber-800">
@@ -628,7 +630,7 @@ export default function CoursesStudentView({
                         </p>
                       </div>
                       <div className="bg-red-50 border border-red-200 rounded-xl p-2">
-                        <p className="text-[10px] text-red-700 font-semibold flex items-center justify-center gap-0.5">
+                        <p className="text-xs text-red-700 font-semibold flex items-center justify-center gap-0.5">
                           <XCircle className="w-3 h-3" /> ቀርቷል
                         </p>
                         <p className="text-base font-extrabold text-red-800">
@@ -636,7 +638,7 @@ export default function CoursesStudentView({
                         </p>
                       </div>
                       <div className="bg-blue-50 border border-blue-200 rounded-xl p-2">
-                        <p className="text-[10px] text-gibi-blue font-semibold">
+                        <p className="text-xs text-gibi-blue font-semibold">
                           ክትትል %
                         </p>
                         <p className="text-base font-extrabold text-gibi-navy">
@@ -653,7 +655,7 @@ export default function CoursesStudentView({
                             <p className="text-xs font-extrabold text-slate-900">
                               📊 የውጤት እና ደረጃ መግለጫ
                             </p>
-                            <p className="text-[11px] text-slate-600">
+                            <p className="text-xs text-slate-600">
                               ጠቅላላ:{" "}
                               <span className="font-bold text-slate-900">
                                 {enrollment.gradeSummary.totalScore} /{" "}
@@ -688,12 +690,12 @@ export default function CoursesStudentView({
                               key={idx}
                               className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5"
                             >
-                              <p className="text-[10px] text-slate-500 truncate">
+                              <p className="text-xs text-slate-500 truncate">
                                 {item.title}
                               </p>
                               <p className="text-xs font-extrabold text-slate-900">
                                 {item.score}{" "}
-                                <span className="text-[10px] font-normal text-slate-400">
+                                <span className="text-xs font-normal text-slate-400">
                                   / {item.maxScore}
                                 </span>
                               </p>

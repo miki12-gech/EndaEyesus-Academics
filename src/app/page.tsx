@@ -27,6 +27,7 @@ import {
   SERVICE_ROLES,
   SUPPORT_NEEDS,
 } from "@/lib/constants";
+import StudentBadge from "@/components/StudentBadge";
 import AdminView from "@/components/AdminView";
 import CoursesStudentView from "@/components/CoursesStudentView";
 import StudentProfileView from "@/components/StudentProfileView";
@@ -46,6 +47,7 @@ declare global {
             username?: string;
           };
         };
+        openLink?: (url: string) => void;
         ready: () => void;
         expand: () => void;
         HapticFeedback?: {
@@ -88,6 +90,7 @@ export default function AcademicMiniAppPage() {
     "home" | "courses" | "academics" | "other" | "admin" | "staff"
   >("home");
   const [highlightCourseCode, setHighlightCourseCode] = useState("");
+  const [profileError, setProfileError] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -136,12 +139,19 @@ export default function AcademicMiniAppPage() {
       setActiveTab("home");
     }
 
+    const controller = new AbortController();
     const loadProfile = async () => {
       try {
         const res = await fetch("/api/profile", {
+          signal: controller.signal,
           headers: rawInitData ? { "x-telegram-init-data": rawInitData } : {},
         });
         const data = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || (rawInitData && !data.authenticated)) {
+          setProfileError(data.error || "መረጃዎን ማንበብ አልተቻለም።");
+          return;
+        }
         if (data.isAdmin) {
           setIsAdmin(true);
           if (requestedTab === "admin") {
@@ -179,14 +189,15 @@ export default function AcademicMiniAppPage() {
             additionalNotes: p.additional_notes || "",
           });
         }
-      } catch (err) {
-        console.error("Failed to fetch profile:", err);
+      } catch {
+        if (!controller.signal.aborted) setProfileError("ፕሮፋይልዎን ማምጣት አልተቻለም። የኢንተርኔት ግንኙነትዎን ይፈትሹ።");
       } finally {
-        setLoadingProfile(false);
+        if (!controller.signal.aborted) setLoadingProfile(false);
       }
     };
 
-    loadProfile();
+    void loadProfile();
+    return () => controller.abort();
   }, []);
 
   const toggleMultiSelect = (
@@ -220,7 +231,7 @@ export default function AcademicMiniAppPage() {
         setErrorMsg("እባክዎ ሙሉ ስምዎን በትክክል ያስገቡ።");
         return false;
       }
-      if (!form.phoneNumber.trim() || form.phoneNumber.trim().length < 9) {
+      if (!/^\+?\d{9,15}$/.test(form.phoneNumber.replace(/[\s()-]/g, ""))) {
         setErrorMsg("እባክዎ ትክክለኛ ስልክ ቁጥር ያስገቡ።");
         return false;
       }
@@ -279,7 +290,17 @@ export default function AcademicMiniAppPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateStep(3)) return;
+    if (step < 3) {
+      handleNext();
+      return;
+    }
+    for (const current of [1, 2, 3] as const) {
+      if (!validateStep(current)) {
+        setStep(current);
+        window.scrollTo(0, 0);
+        return;
+      }
+    }
 
     setSubmitting(true);
     setErrorMsg(null);
@@ -313,18 +334,31 @@ export default function AcademicMiniAppPage() {
     }
   };
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab, errorMsg]);
+
+  const navigation = [
+    { tab: "home", label: "መነሻ", icon: Home },
+    { tab: "courses", label: "ኮርሶች", icon: BookOpen },
+    { tab: "academics", label: alreadySubmitted ? "ፕሮፋይል" : "አካዳሚክስ", icon: alreadySubmitted ? User : GraduationCap },
+    { tab: "other", label: "ሌሎች", icon: Sparkles },
+    { tab: "admin", label: "አድሚን", icon: ShieldCheck, hidden: !isAdmin },
+    { tab: "staff", label: "አስተባባሪ", icon: ShieldCheck, hidden: isAdmin || !staffAssignments.length },
+  ] as const;
+
   return (
-    <main className="max-w-xl mx-auto px-3.5 py-4 pb-12">
+    <main className={`mx-auto px-3.5 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] ${activeTab === "admin" || activeTab === "staff" ? "max-w-5xl" : "max-w-xl"}`}>
       {/* Dynamic Top Banner per Section */}
       <header className="bg-gradient-to-br from-gibi-navy via-gibi-blue to-blue-900 text-white rounded-3xl p-5 shadow-md mb-4 relative overflow-hidden">
         <div className="absolute -right-6 -top-6 w-28 h-28 bg-gibi-gold/15 rounded-full blur-xl" />
         <div className="relative z-10">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="inline-flex items-center text-[11px] font-semibold bg-white/15 px-2.5 py-1 rounded-full text-amber-200">
+            <span className="inline-flex items-center text-xs font-semibold bg-white/15 px-2.5 py-1 rounded-full text-amber-200">
               እንዳ ኢየሱስ ግቢ ጉባኤ
             </span>
             {alreadySubmitted && activeTab === "academics" && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/25 text-emerald-200 px-2.5 py-1 rounded-full">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-500/25 text-emerald-200 px-2.5 py-1 rounded-full">
                 <UserCheck className="w-3.5 h-3.5" />
                 ተመዝግበዋል
               </span>
@@ -333,7 +367,7 @@ export default function AcademicMiniAppPage() {
 
           {activeTab === "courses" ? (
             <>
-              <p className="text-[11px] font-bold text-amber-200 mb-1">
+              <p className="text-xs font-bold text-amber-200 mb-1">
                 በስመ አብ ወወልድ ወመንፈስ ቅዱስ አሐዱ አምላክ አሜን!
               </p>
               <h1 className="text-lg font-extrabold tracking-tight leading-snug">
@@ -370,109 +404,41 @@ export default function AcademicMiniAppPage() {
                 የተማሪዎች መረጃ፣ ክፍላት፣ መዳረሻ ሊንክ እና መንፈሳዊ ኮርስ QR ክትትል
               </p>
             </>
+          ) : activeTab === "staff" ? (
+            <h1 className="text-xl font-bold">የኮርስ አስተባባሪ ገጽ</h1>
           ) : (
             <>
-              <h1 className="text-lg font-extrabold tracking-tight leading-snug">
-                የእንዳ ኢየሱስ ግቢ ጉባኤ ዲጂታል ፖርታል
+              <h1 className="text-2xl font-extrabold leading-snug">
+                {form.fullName.trim() ? `ሰላም ${form.fullName.trim().split(/\s+/)[0]}!` : "እንኳን ደህና መጡ!"}
               </h1>
-              <p className="text-xs text-blue-100 mt-1">
-                ሰላም! መንፈሳዊ ኮርስ፣ አካዳሚክስ ወይም ሌሎች አገልግሎቶችን ከታች ይምረጡ
-              </p>
+              <p className="mt-1 text-sm text-blue-100">የመንፈሳዊ ትምህርትና የአካዳሚክ ድጋፍ ፖርታል</p>
+              <StudentBadge initData={initData} onCourses={() => setActiveTab("courses")} />
             </>
           )}
         </div>
       </header>
 
-      {/* Clean Section Navigation Switcher */}
-      <div
-        className={`grid ${isAdmin ? "grid-cols-5" : "grid-cols-4"} gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm mb-4`}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab("home")}
-          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
-            activeTab === "home"
-              ? "bg-gibi-navy text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          <Home className="w-3.5 h-3.5 shrink-0" />
-          <span>መነሻ</span>
-        </button>
+      <nav aria-label="ዋና ምናሌ" className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-xl gap-1 rounded-t-2xl border border-slate-200 bg-white px-2 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(11,37,69,0.08)] print:hidden">
+        {navigation.map(item => {
+          if ("hidden" in item && item.hidden) return null;
+          const selected = activeTab === item.tab;
+          return (
+            <button type="button" key={item.tab} aria-current={selected ? "page" : undefined}
+              className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold transition-colors ${selected ? "bg-gibi-navy text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              onClick={() => setActiveTab(item.tab)}>
+              <item.icon size={20} className={selected ? "text-gibi-gold" : ""} />
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("courses")}
-          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
-            activeTab === "courses"
-              ? "bg-gibi-blue text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5 shrink-0" />
-          <span>መንፈሳዊ ኮርስ</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("academics")}
-          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
-            activeTab === "academics"
-              ? "bg-gibi-navy text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          {alreadySubmitted ? (
-            <User className="w-3.5 h-3.5 shrink-0" />
-          ) : (
-            <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-          )}
-          <span>አካዳሚክስ</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("other")}
-          className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
-            activeTab === "other"
-              ? "bg-indigo-700 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span>ሌሎች</span>
-        </button>
-
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("admin")}
-            className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
-              activeTab === "admin"
-                ? "bg-gibi-gold text-gibi-navy shadow-sm"
-                : "text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>አድሚን</span>
-          </button>
-        )}
-
-        {!isAdmin && staffAssignments.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("staff")}
-            className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
-              activeTab === "staff"
-                ? "bg-teal-700 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>አስተባባሪ</span>
-          </button>
-        )}
-      </div>
+      {profileError && (
+        <div role="alert" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          {profileError}
+          <button type="button" className="mt-2 block min-h-11 rounded-xl bg-white px-4 font-bold shadow-sm" onClick={() => window.location.reload()}>ድጋሚ ሞክር</button>
+        </div>
+      )}
 
       {activeTab === "admin" && isAdmin ? (
         <AdminView initData={initData} />
@@ -493,10 +459,10 @@ export default function AcademicMiniAppPage() {
                 <BookOpen className="w-6 h-6" />
               </div>
               <div>
-                <h2 className="font-extrabold text-sm text-gibi-navy">
-                  መንፈሳዊ ኮርስ (Spiritual Courses)
+                <h2 className="font-extrabold text-base text-gibi-navy">
+                  መንፈሳዊ ኮርሶች
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-sm leading-relaxed text-slate-600 mt-1">
                   ኮርስ ይመዝገቡ፣ የQR መታወቂያዎን ያግኙ እና አቴንዳንስ ይከታተሉ
                 </p>
               </div>
@@ -514,18 +480,18 @@ export default function AcademicMiniAppPage() {
                 <GraduationCap className="w-6 h-6" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-extrabold text-sm text-gibi-navy">
-                    አካዳሚክስ (Academics)
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-extrabold text-base text-gibi-navy">
+                    አካዳሚክስ
                   </h2>
                   {alreadySubmitted && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
                       ✓ ተመዝግበዋል
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {alreadySubmitted
+                <p className="text-sm leading-relaxed text-slate-600 mt-1">
+                  {loadingProfile || profileError ? "የትምህርት መረጃና ድጋፍ" : alreadySubmitted
                     ? "ፕሮፋይልዎን ይዩ ወይም የትምህርትና የአገልግሎት መረጃዎን ያድሱ"
                     : "የትምህርት ሁኔታ፣ የቲቶሪያል፣ Exit Exam እና Thesis ድጋፍ መመዝገቢያ"}
                 </p>
@@ -544,10 +510,10 @@ export default function AcademicMiniAppPage() {
                 <Sparkles className="w-6 h-6" />
               </div>
               <div>
-                <h2 className="font-extrabold text-sm text-gibi-navy">
-                  ሌሎች አገልግሎቶች (More Services)
+                <h2 className="font-extrabold text-base text-gibi-navy">
+                  ሌሎች አገልግሎቶች
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-sm leading-relaxed text-slate-600 mt-1">
                   የግቢ ጉባኤ መርሐግብሮች፣ ማስታወቂያዎች እና ተጨማሪ አገልግሎቶች
                 </p>
               </div>
@@ -566,7 +532,7 @@ export default function AcademicMiniAppPage() {
                   <ShieldCheck className="w-6 h-6" />
                 </div>
                 <div>
-                  <h2 className="font-extrabold text-sm text-gibi-navy">
+                  <h2 className="font-extrabold text-base text-gibi-navy">
                     አድሚን ዳሽቦርድ (Admin Dashboard)
                   </h2>
                   <p className="text-xs text-amber-900 mt-0.5">
@@ -589,7 +555,7 @@ export default function AcademicMiniAppPage() {
                   <ShieldCheck className="w-6 h-6" />
                 </div>
                 <div>
-                  <h2 className="font-extrabold text-sm text-teal-950">
+                  <h2 className="font-extrabold text-base text-teal-950">
                     የኮርስ አስተባባሪ ገጽ (Staff Portal)
                   </h2>
                   <p className="text-xs text-teal-800 mt-0.5">
@@ -609,7 +575,7 @@ export default function AcademicMiniAppPage() {
               <h2 className="font-extrabold text-sm text-gibi-navy">
                 ሌሎች የእንዳ ኢየሱስ ግቢ ጉባኤ አገልግሎቶች
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 ወደፊት አዳዲስ የግቢ ጉባኤ አገልግሎቶች በዚህ ክፍል ይጨመራሉ
               </p>
             </div>
@@ -618,13 +584,13 @@ export default function AcademicMiniAppPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
               <p className="font-bold text-gibi-navy">📢 የጉባኤ መርሐግብሮች</p>
-              <p className="text-slate-600 text-[11px]">
+              <p className="text-slate-600 text-xs">
                 ሳምንታዊ የጉባኤና የጸሎት ፕሮግራሞች ማስታወቂያ (በቅርቡ ይከፈታል)
               </p>
             </div>
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
               <p className="font-bold text-gibi-navy">📚 መንፈሳዊ መጻሕፍትና ሃንድአውት</p>
-              <p className="text-slate-600 text-[11px]">
+              <p className="text-slate-600 text-xs">
                 የትምህርት ጽሑፎች፣ መዝሙሮችና ማጣቀሻዎች (በቅርቡ ይከፈታል)
               </p>
             </div>
@@ -632,7 +598,7 @@ export default function AcademicMiniAppPage() {
 
           <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs text-gibi-navy space-y-1">
             <p className="font-bold">🤖 የቦቱ ፈጣን ትእዛዞች (Bot Commands):</p>
-            <p className="text-[11px] text-slate-700">
+            <p className="text-xs text-slate-700">
               • <code>/start</code> — ዋና ማውጫን ለመክፈት
               <br />• <code>/courses</code> — መንፈሳዊ ኮርስ በቀጥታ ለመክፈት
               <br />• <code>/academics</code> — አካዳሚክስ በቀጥታ ለመክፈት
@@ -647,7 +613,7 @@ export default function AcademicMiniAppPage() {
           defaultPhone={form.phoneNumber}
           highlightEnrollCode={highlightCourseCode}
         />
-      ) : loadingProfile ? (
+      ) : profileError ? null : loadingProfile ? (
         <div className="bg-white rounded-3xl p-10 text-center border border-slate-200 shadow-sm">
           <div className="w-8 h-8 border-4 border-gibi-blue border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm text-slate-600">ፖርታሉን በመክፈት ላይ...</p>
@@ -735,12 +701,14 @@ export default function AcademicMiniAppPage() {
                 <button
                   key={s.num}
                   type="button"
+                  disabled={s.num > step + 1}
+                  aria-current={step === s.num ? "step" : undefined}
                   onClick={() => {
                     if (s.num < step || validateStep(step)) {
                       setStep(s.num as 1 | 2 | 3);
                     }
                   }}
-                  className={`py-2 px-1 rounded-xl text-[11px] font-bold transition ${
+                  className={`py-2 px-1 rounded-xl text-xs font-bold transition ${
                     step === s.num
                       ? "bg-gibi-blue text-white shadow-sm"
                       : step > s.num
@@ -1003,7 +971,7 @@ export default function AcademicMiniAppPage() {
                   <h2 className="font-bold text-sm text-gibi-navy">
                     ክፍል 3፦ ሚስጥራዊ የትምህርት ስታተስና ድጋፍ
                   </h2>
-                  <p className="text-[11px] text-emerald-700">
+                  <p className="text-xs text-emerald-700">
                     🔒 ይህ መረጃ በአካዳሚክ ዋና ክፍል ብቻ በጥብቅ ሚስጥር የሚያዝ ነው።
                   </p>
                 </div>
@@ -1048,7 +1016,7 @@ export default function AcademicMiniAppPage() {
                         }`}
                       >
                         <span
-                          className={`w-4 h-4 rounded flex items-center justify-center text-[10px] border shrink-0 ${
+                          className={`w-4 h-4 rounded flex items-center justify-center text-xs border shrink-0 ${
                             checked
                               ? "bg-gibi-blue border-gibi-blue text-white"
                               : "bg-white border-slate-300"
@@ -1093,7 +1061,7 @@ export default function AcademicMiniAppPage() {
                         }`}
                       >
                         <span
-                          className={`w-4 h-4 rounded flex items-center justify-center text-[10px] border shrink-0 ${
+                          className={`w-4 h-4 rounded flex items-center justify-center text-xs border shrink-0 ${
                             checked
                               ? "bg-gibi-gold border-gibi-gold text-gibi-navy"
                               : "bg-white border-slate-300"

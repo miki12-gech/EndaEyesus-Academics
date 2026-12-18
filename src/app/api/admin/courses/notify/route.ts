@@ -1,3 +1,4 @@
+import { audited } from "@/lib/adminAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { verifyCourseAccess } from "@/lib/courseAccess";
@@ -14,7 +15,7 @@ function escHtml(val: unknown): string {
     .replace(/>/g, "&gt;");
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       courseId?: number;
@@ -149,3 +150,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = audited("notify", handlePOST);
