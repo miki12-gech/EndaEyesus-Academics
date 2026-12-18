@@ -16,12 +16,7 @@ import {
 } from "lucide-react";
 import { playScanFeedback } from "@/lib/scanSound";
 
-interface CachedCourse {
-  id: number;
-  title: string;
-  class_time: string;
-  grace_minutes: number;
-}
+import { evaluateOfflineCheckIn, getCheckInWindowBounds, type OfflineCourse } from "@/lib/courseTime";
 
 interface CachedStudent {
   enrollment_id: number;
@@ -33,28 +28,8 @@ interface CachedStudent {
 
 interface OfflineBundle {
   downloadedAt: string;
-  course: CachedCourse;
+  course: OfflineCourse;
   students: CachedStudent[];
-}
-
-function getEthiopiaNowLocal() {
-  const ethMs = Date.now() + 3 * 60 * 60 * 1000;
-  const d = new Date(ethMs);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  return {
-    dateStr: `${yyyy}-${mm}-${dd}`,
-    minutesOfDay: d.getUTCHours() * 60 + d.getUTCMinutes(),
-  };
-}
-
-function parseClassTimeMin(classTime: string): number {
-  const parts = String(classTime || "17:30").split(":");
-  const h = Number(parts[0] ?? 17);
-  const m = Number(parts[1] ?? 30);
-  if (Number.isNaN(h) || Number.isNaN(m)) return 17 * 60 + 30;
-  return h * 60 + m;
 }
 
 export default function OfflineScannerPage() {
@@ -206,27 +181,30 @@ export default function OfflineScannerPage() {
   }, [courseId, token]);
 
   const recordStudentScan = useCallback(
-    (student: CachedStudent, usedToken: string) => {
+    (student: CachedStudent, usedToken: string, manual = false) => {
       if (!bundle) return;
-      const { dateStr, minutesOfDay } = getEthiopiaNowLocal();
-      const classMin = parseClassTimeMin(bundle.course.class_time);
-      const graceMin = Number(bundle.course.grace_minutes ?? 15);
-      const status: "present" | "late" =
-        minutesOfDay <= classMin + graceMin ? "present" : "late";
-
+      const scannedAtIso = new Date().toISOString();
+      const check = evaluateOfflineCheckIn(bundle.course, scannedAtIso);
+      if ("error" in check) {
+        playScanFeedback("error");
+        setStatusMsg({ ok: false, text: check.error || "ምዝገባው ዝግ ነው።" });
+        return;
+      }
+      const { dateStr, status } = check;
       const entry: QueuedScan = {
         id: `${student.enrollment_id}-${Date.now()}`,
         enrollmentId: student.enrollment_id,
         fullName: student.full_name,
         badgeToken: usedToken,
-        scannedAtIso: new Date().toISOString(),
+        scannedAtIso,
+        manual,
         sessionDate: dateStr,
         status,
       };
       let duplicate = false;
       try {
         setQueue(updateQueue(courseId, current => {
-          duplicate = current.some(q => q.enrollmentId === entry.enrollmentId && q.sessionDate === dateStr);
+          duplicate = current.some(q => !q.timeError && q.enrollmentId === entry.enrollmentId && q.sessionDate === dateStr);
           return duplicate ? current : [entry, ...current];
         }));
       } catch {
@@ -369,15 +347,21 @@ export default function OfflineScannerPage() {
           body: JSON.stringify({
             courseId,
             token,
-            scans: sent.map(({ id, enrollmentId, badgeToken, scannedAtIso, sessionDate }) =>
-              ({ id, enrollmentId, badgeToken, scannedAtIso, sessionDate })),
+            scans: sent.map(({ id, enrollmentId, badgeToken, scannedAtIso, sessionDate, manual }) =>
+              ({ id, enrollmentId, badgeToken, scannedAtIso, sessionDate, manual })),
           }),
         });
         const data = await res.json();
         if (res.status === 403) throw new Error("አዲስ የስካነር ሊንክ ለዚህ ኮርስ ከአድሚኑ ይጠይቁ። ስካኖቹ በስልኩ ተቀምጠዋል።");
         if (!res.ok) throw new Error(data.error || "መላክ አልተቻለም። ድጋሚ ይሞክሩ።");
         const ids = confirmedIds(sent, data);
-        setQueue(updateQueue(courseId, current => current.filter(item => !ids.has(item.id))));
+        const sentIds = new Set(sent.map(item => item.id));
+        setQueue(updateQueue(courseId, current => current
+          .filter(item => !ids.has(item.id))
+          .map(item => sentIds.has(item.id)
+            ? { ...item, timeError: data.timeErrors?.[item.id] }
+            : item)
+        ));
         synced += data.synced;
         skipped += data.skipped;
         failed += data.failed;
@@ -385,7 +369,7 @@ export default function OfflineScannerPage() {
       setStatusMsg({
         ok: failed === 0,
         text: `${synced} ተመዝግበዋል። ${skipped} ቀድሞ ተመዝግበዋል።` +
-          (failed ? ` ${failed} አልተላኩም። በስልኩ ተቀምጠዋል፣ እንደገና ይላኩ።` : ""),
+          (failed ? ` ${failed} አልተላኩም። በስልኩ ተቀምጠዋል። ከታች ዝርዝሩን ይፈትሹ።` : ""),
       });
     } catch (e: unknown) {
       setStatusMsg({
@@ -407,6 +391,11 @@ export default function OfflineScannerPage() {
         s.phone_number.toLowerCase().includes(q)
     );
   }, [bundle, searchQuery]);
+
+  const bounds = bundle && getCheckInWindowBounds(
+    bundle.course.class_time, bundle.course.early_minutes ?? 60,
+    bundle.course.grace_minutes, bundle.course.duration_minutes ?? 90
+  );
 
   if (!courseId || !token) {
     return (
@@ -484,14 +473,19 @@ export default function OfflineScannerPage() {
         {bundle && (
           <p className="text-[11px] text-slate-500">
             በስልኩ የተቀመጡ ተማሪዎች: <b>{bundle.students.length}</b> · የክፍል ሰዓት:{" "}
-            <b>{bundle.course.class_time}</b> (ይህን ገጽ ወደ Home Screen Add ያድርጉ)
+            <b>{bundle.course.class_time}</b>
+            {bounds && (
+              <span className="mt-1 block text-sm font-bold text-gibi-navy">
+                የአቴንዳንስ ሰዓት · {bounds.openTimeEth} – {bounds.closeTimeEth}
+              </span>
+            )}
           </p>
         )}
       </div>
 
       {statusMsg && (
         <div role="status"
-          className={`rounded-2xl px-4 py-3 text-xs font-bold border ${
+          className={`sticky top-2 z-10 rounded-2xl px-4 py-3 text-sm font-bold border ${
             statusMsg.ok
               ? "bg-emerald-50 border-emerald-200 text-emerald-800"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -556,7 +550,10 @@ export default function OfflineScannerPage() {
                 key={q.id}
                 className="flex items-center justify-between bg-white rounded-xl px-3 py-1.5 text-xs border border-amber-100"
               >
-                <span className="font-bold text-slate-800">{q.fullName}</span>
+                <span className="font-bold text-slate-800">
+                  {q.fullName} {q.manual && "· በእጅ"}
+                  {q.timeError && <span className="block text-rose-800">{q.sessionDate} · {q.timeError}</span>}
+                </span>
                 <span
                   className={`font-bold ${
                     q.status === "present"
@@ -597,7 +594,11 @@ export default function OfflineScannerPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => recordStudentScan(s, s.badge_token)}
+                  onClick={() => {
+                    if (window.confirm(`${s.full_name} በክፍል ውስጥ መገኘቱን አረጋግጠው በእጅ ይመዝግቡ?`)) {
+                      recordStudentScan(s, s.badge_token, true);
+                    }
+                  }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold hover:bg-emerald-100"
                 >
                   <CheckCircle2 className="w-3 h-3" /> መዝግብ

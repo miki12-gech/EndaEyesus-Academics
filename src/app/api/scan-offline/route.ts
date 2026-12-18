@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { verifyAdminAccess } from "@/lib/telegramAuth";
 import { verifyOfflineScannerToken } from "@/lib/courseAccess";
-import { getEthiopiaNow } from "@/lib/courseTime";
+import { evaluateOfflineCheckIn, type OfflineCourse } from "@/lib/courseTime";
 import { notifyStudentCheckIn } from "@/lib/telegramNotify";
 
 export const dynamic = "force-dynamic";
@@ -17,32 +17,23 @@ function authorizeOfflineRequest(
   return false;
 }
 
-function getEthiopiaDateAndMinutesFromIso(iso: string): {
-  dateStr: string;
-  minutesOfDay: number;
-} {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) {
-    const now = getEthiopiaNow();
-    return { dateStr: now.dateStr, minutesOfDay: now.minutesSinceMidnight };
-  }
-  const ethMs = parsed.getTime() + 3 * 60 * 60 * 1000;
-  const d = new Date(ethMs);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  return {
-    dateStr: `${yyyy}-${mm}-${dd}`,
-    minutesOfDay: d.getUTCHours() * 60 + d.getUTCMinutes(),
-  };
-}
-
-function parseClassTimeMinutes(classTime: string): number {
-  const parts = String(classTime || "17:30").split(":");
-  const h = Number(parts[0] ?? 17);
-  const m = Number(parts[1] ?? 30);
-  if (Number.isNaN(h) || Number.isNaN(m)) return 17 * 60 + 30;
-  return h * 60 + m;
+async function loadCourse(sql: ReturnType<typeof getSql>, courseId: number) {
+  return sql`
+    SELECT
+      id,
+      title,
+      TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
+      TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date,
+      class_time,
+      grace_minutes,
+      early_minutes,
+      duration_minutes,
+      class_days,
+      is_active
+    FROM spiritual_courses
+    WHERE id = ${courseId}
+    LIMIT 1
+  ` as unknown as Promise<OfflineCourse[]>;
 }
 
 export async function GET(req: NextRequest) {
@@ -65,23 +56,7 @@ export async function GET(req: NextRequest) {
     await ensureSchema();
     const sql = getSql();
 
-    const courseRows = await sql`
-      SELECT
-        id,
-        title,
-        TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
-        TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date,
-        class_time,
-        grace_minutes,
-        early_minutes,
-        duration_minutes,
-        class_days,
-        is_active
-      FROM spiritual_courses
-      WHERE id = ${courseId}
-      LIMIT 1
-    `;
-
+    const courseRows = await loadCourse(sql, courseId);
     if (courseRows.length === 0) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 });
     }
@@ -124,6 +99,7 @@ export async function POST(req: NextRequest) {
       token?: string;
       scans?: Array<{
         id?: string;
+        manual?: boolean;
         enrollmentId?: number;
         badgeToken?: string;
         scannedAtIso?: string;
@@ -149,19 +125,12 @@ export async function POST(req: NextRequest) {
     await ensureSchema();
     const sql = getSql();
 
-    const courseRows = await sql`
-      SELECT id, title, class_time, grace_minutes
-      FROM spiritual_courses
-      WHERE id = ${courseId}
-      LIMIT 1
-    `;
+    const courseRows = await loadCourse(sql, courseId);
     if (courseRows.length === 0) {
       return NextResponse.json({ error: "Course not found" }, { status: 404 });
     }
     const course = courseRows[0];
-    const classMin = parseClassTimeMinutes(String(course.class_time || "17:30"));
-    const graceMin = Number(course.grace_minutes ?? 15);
-
+    const timeErrors: Record<string, string> = Object.create(null);
     const confirmed: string[] = [];
     let synced = 0;
     let skipped = 0;
@@ -169,6 +138,13 @@ export async function POST(req: NextRequest) {
 
     for (const item of scans) {
       try {
+        const check = evaluateOfflineCheckIn(course, item.scannedAtIso, item.sessionDate);
+        if ("error" in check) {
+          failed += 1;
+          if (item.id && check.error) timeErrors[item.id] = check.error;
+          continue;
+        }
+        const { status, dateStr: targetDate, scannedAt } = check;
         const badge = String(item.badgeToken || "").replace(/^EEGG-BADGE:/, "").trim();
         const rows = await sql`
           SELECT e.id, e.full_name, e.telegram_id
@@ -185,16 +161,6 @@ export async function POST(req: NextRequest) {
         }
         const studentName = String(rows[0].full_name);
         const telegramId = String(rows[0].telegram_id);
-        const ethTime = getEthiopiaDateAndMinutesFromIso(
-          item.scannedAtIso || new Date().toISOString()
-        );
-        const targetDate =
-          item.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(item.sessionDate)
-            ? item.sessionDate
-            : ethTime.dateStr;
-        const status: "present" | "late" =
-          ethTime.minutesOfDay <= classMin + graceMin ? "present" : "late";
-
         const inserted = await sql`
           INSERT INTO course_attendance (course_id, enrollment_id, session_date, status, checked_in_at, method)
           VALUES (
@@ -202,8 +168,8 @@ export async function POST(req: NextRequest) {
             ${enrollmentId},
             ${targetDate},
             ${status},
-            ${item.scannedAtIso ? new Date(item.scannedAtIso) : new Date()},
-            'offline_qr'
+            ${scannedAt},
+            ${item.manual === true ? "offline_manual" : "offline_qr"}
           )
           ON CONFLICT (course_id, enrollment_id, session_date) DO NOTHING
           RETURNING id
@@ -234,7 +200,7 @@ export async function POST(req: NextRequest) {
     if (failed && scans.some(item => !item?.id)) {
       return NextResponse.json({ error: "ያልተላኩ ስካኖች አሉ። ድጋሚ ይሞክሩ።", synced, skipped, failed }, { status: 409 });
     }
-    return NextResponse.json({ ok: true, synced, skipped, failed, confirmed });
+    return NextResponse.json({ ok: true, synced, skipped, failed, confirmed, timeErrors });
   } catch (err) {
     console.error("POST /api/scan-offline error:", err);
     return NextResponse.json(

@@ -3,6 +3,8 @@ export interface QueuedScan {
   enrollmentId: number;
   fullName: string;
   badgeToken: string;
+  manual?: boolean;
+  timeError?: string;
   scannedAtIso: string;
   sessionDate: string;
   status: "present" | "late";
