@@ -97,6 +97,8 @@ export default function StaffCoursesView({
   );
   const [roster, setRoster] = useState<RosterRow[]>([]);
   const [heldDaysCount, setHeldDaysCount] = useState(0);
+  const [rosterError, setRosterError] = useState("");
+  const rosterRequest = React.useRef<AbortController | null>(null);
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [manualBadge, setManualBadge] = useState("");
   const [scanResult, setScanResult] = useState<{
@@ -111,27 +113,47 @@ export default function StaffCoursesView({
     [initData]
   );
 
+  const currentRoster = React.useRef("");
+  const rosterKey = `${selectedCourseId}:${sessionDate}`;
   const fetchRoster = useCallback(async () => {
+    if (currentRoster.current !== rosterKey) return;
     if (!selectedCourseId || !canScan) return;
+    rosterRequest.current?.abort();
+    const controller = new AbortController();
+    rosterRequest.current = controller;
+    setRosterError("");
     setLoadingRoster(true);
     try {
       const res = await fetch(
         `/api/admin/courses?courseId=${selectedCourseId}&sessionDate=${sessionDate}`,
-        { headers: authHeaders }
+        { headers: authHeaders, signal: controller.signal }
       );
       const data = await res.json();
-      if (res.ok) {
-        setRoster(data.roster || []);
-        setHeldDaysCount(Number(data.heldDaysCount || 0));
-      }
+      if (controller.signal.aborted) return;
+      if (!res.ok) throw new Error(data.error || "ዝርዝሩን ማምጣት አልተቻለም።");
+      setRoster(data.roster || []);
+      setHeldDaysCount(Number(data.heldDaysCount || 0));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setRoster([]);
+      setHeldDaysCount(0);
+      setRosterError((err as Error).message);
     } finally {
-      setLoadingRoster(false);
+      if (!controller.signal.aborted) setLoadingRoster(false);
     }
-  }, [selectedCourseId, sessionDate, canScan, authHeaders]);
+  }, [selectedCourseId, sessionDate, canScan, authHeaders, rosterKey]);
 
   useEffect(() => {
-    fetchRoster();
-  }, [fetchRoster]);
+    currentRoster.current = rosterKey;
+    setScanResult(null);
+    setSearchQuery("");
+    setManualBadge("");
+    void fetchRoster();
+    return () => {
+      currentRoster.current = "";
+      rosterRequest.current?.abort();
+    };
+  }, [fetchRoster, rosterKey]);
 
   const submitScannedBadge = async (qrText: string) => {
     if (!selectedCourseId) return;
@@ -147,6 +169,7 @@ export default function StaffCoursesView({
         }),
       });
       const data = await res.json();
+      if (currentRoster.current !== rosterKey) return;
       if (!res.ok) {
         playScanFeedback("error");
         setScanResult({ ok: false, text: data.error || "ስካን አልተሳካም" });
@@ -181,7 +204,7 @@ export default function StaffCoursesView({
     ).Telegram?.WebApp;
 
     if (!tg?.showScanQrPopup) {
-      alert("ካሜራ QR ስካነር የሚሰራው በTelegram App ውስጥ ነው።");
+      setScanResult({ ok: false, text: "ካሜራ QR ስካነር የሚሰራው በTelegram App ውስጥ ነው።" });
       return;
     }
 
@@ -219,7 +242,7 @@ export default function StaffCoursesView({
       }
       await fetchRoster();
     } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : "Error");
+      setScanResult({ ok: false, text: e instanceof Error ? e.message : "ማስተካከል አልተቻለም።" });
     } finally {
       setUpdatingId(null);
     }
@@ -227,14 +250,22 @@ export default function StaffCoursesView({
 
   const handlePrintAttendance = async () => {
     if (!selectedCourseId) return;
-    const res = await fetch(
-      `/api/admin/courses/report?courseId=${selectedCourseId}&format=report`,
-      { headers: authHeaders }
-    );
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank");
+    const popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    try {
+      if (!popup) throw new Error("እባክዎ አዲስ መስኮት እንዲከፈት ይፍቀዱ።");
+      const res = await fetch(
+        `/api/admin/courses/report?courseId=${selectedCourseId}&format=report`,
+        { headers: authHeaders }
+      );
+      if (!res.ok) throw new Error("ሪፖርቱን ማምጣት አልተቻለም።");
+      const url = URL.createObjectURL(await res.blob());
+      popup.location.replace(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      popup?.close();
+      setScanResult({ ok: false, text: (err as Error).message });
+    }
   };
 
   const filteredRoster = roster.filter((r) => {
@@ -283,7 +314,7 @@ export default function StaffCoursesView({
               key={a.courseId}
               type="button"
               onClick={() => setSelectedCourseId(a.courseId)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              className={`min-h-11 px-3 py-2 rounded-xl text-sm font-bold border transition ${
                 selectedCourseId === a.courseId
                   ? "bg-gibi-navy text-white border-gibi-navy"
                   : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -304,7 +335,7 @@ export default function StaffCoursesView({
                 <ScanLine className="w-4 h-4 text-emerald-600" />
                 የአቴንዳንስ QR ስካነር — {currentAssignment.courseTitle}
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 የተካሄዱ ቀናት: {heldDaysCount} · ቀን: {sessionDate}
               </p>
             </div>
@@ -386,12 +417,22 @@ export default function StaffCoursesView({
             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
           />
 
-          {loadingRoster ? (
+          {rosterError ? (
+            <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+              {rosterError}
+              <button type="button" className="ml-3 min-h-11 font-bold underline" onClick={fetchRoster}>ድጋሚ ሞክር</button>
+            </div>
+          ) : loadingRoster ? (
             <p className="text-xs text-slate-500 text-center py-4">
               ዝርዝር በመጫን ላይ...
             </p>
           ) : (
             <div className="space-y-1.5 max-h-[420px] overflow-y-auto">
+              {!filteredRoster.length && (
+                <p className="py-4 text-center text-sm text-slate-600">
+                  {searchQuery.trim() ? "ከፍለጋዎ ጋር የሚዛመድ ተማሪ የለም።" : "የተመዘገበ ተማሪ የለም።"}
+                </p>
+              )}
               {filteredRoster.map((row) => (
                 <div
                   key={row.enrollment_id}
@@ -401,7 +442,7 @@ export default function StaffCoursesView({
                     <div className="font-bold text-slate-900">
                       {row.full_name}
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-xs text-slate-500">
                       {row.phone_number} · በሰዓቱ: {row.present_count} · ዘግይቷል:{" "}
                       {row.late_count}
                     </div>
@@ -413,7 +454,7 @@ export default function StaffCoursesView({
                       onClick={() =>
                         handleManualStatus(row.enrollment_id, "present")
                       }
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold border ${
                         row.today_status === "present"
                           ? "bg-emerald-600 text-white border-emerald-600"
                           : "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50"
@@ -428,7 +469,7 @@ export default function StaffCoursesView({
                       onClick={() =>
                         handleManualStatus(row.enrollment_id, "late")
                       }
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold border ${
                         row.today_status === "late"
                           ? "bg-amber-500 text-white border-amber-500"
                           : "bg-white text-amber-700 border-amber-200 hover:bg-amber-50"
@@ -444,7 +485,7 @@ export default function StaffCoursesView({
                         onClick={() =>
                           handleManualStatus(row.enrollment_id, "absent")
                         }
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-rose-700 border border-rose-200 hover:bg-rose-50"
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-bold bg-white text-rose-700 border border-rose-200 hover:bg-rose-50"
                         title="አጥፋ (Unmark)"
                       >
                         <XCircle className="w-3 h-3" />

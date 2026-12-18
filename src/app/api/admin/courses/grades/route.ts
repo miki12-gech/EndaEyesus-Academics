@@ -1,3 +1,5 @@
+import { csvEscape as escapeCsv } from "@/lib/csv";
+import { audited } from "@/lib/adminAudit";
 import { NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { verifyCourseAccess } from "@/lib/courseAccess";
@@ -17,14 +19,6 @@ function escapeHtml(value: unknown): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function escapeCsv(value: unknown): string {
-  const s = String(value ?? "");
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }
 
 function sortGradedRoster(
@@ -349,7 +343,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     await ensureSchema();
     const sql = getSql();
@@ -358,16 +352,17 @@ export async function POST(request: Request) {
 
     let targetCourseId = Number(body.courseId || 0);
     if (
-      !targetCourseId &&
       (action === "update_assessment" || action === "delete_assessment") &&
       body.assessmentId
     ) {
       const aRows = await sql`
         SELECT course_id FROM course_assessments WHERE id = ${Number(body.assessmentId)} LIMIT 1
       `;
-      if (aRows.length > 0) {
-        targetCourseId = Number(aRows[0].course_id);
+      const owner = Number(aRows[0]?.course_id);
+      if (!owner || (targetCourseId && targetCourseId !== owner)) {
+        return NextResponse.json({ error: "Assessment not found" }, { status: 404 });
       }
+      targetCourseId = owner;
     }
 
     const auth = await verifyCourseAccess(request, targetCourseId, "grades");
@@ -454,7 +449,7 @@ export async function POST(request: Request) {
       await sql`
         UPDATE course_assessments
         SET title = ${title}, max_score = ${maxScore}, is_attendance = ${isAttendance}
-        WHERE id = ${assessmentId}
+        WHERE id = ${assessmentId} AND course_id = ${targetCourseId}
       `;
 
       return NextResponse.json({ ok: true });
@@ -471,7 +466,7 @@ export async function POST(request: Request) {
 
       await sql`
         DELETE FROM course_assessments
-        WHERE id = ${assessmentId}
+        WHERE id = ${assessmentId} AND course_id = ${targetCourseId}
       `;
 
       return NextResponse.json({ ok: true });
@@ -487,41 +482,43 @@ export async function POST(request: Request) {
         );
       }
 
-      const assessmentsRows = await sql`
-        SELECT id, max_score
-        FROM course_assessments
-        WHERE course_id = ${courseId}
-      `;
-      const maxByAssessment = new Map<number, number>();
-      for (const a of assessmentsRows) {
-        maxByAssessment.set(Number(a.id), Number(a.max_score));
-      }
-
-      let saved = 0;
+      const rows = [];
+      const keys = new Set<string>();
       for (const entry of scores) {
-        const enrollmentId = Number(entry.enrollmentId);
-        const assessmentId = Number(entry.assessmentId);
-        const rawVal = Number(entry.score);
-        if (
-          !enrollmentId ||
-          !assessmentId ||
-          Number.isNaN(rawVal) ||
-          !maxByAssessment.has(assessmentId)
-        ) {
-          continue;
+        const enrollment = Number(entry?.enrollmentId);
+        const assessment = Number(entry?.assessmentId);
+        const score = Number(entry?.score);
+        const key = `${enrollment}:${assessment}`;
+        if (![enrollment, assessment].every(id => Number.isSafeInteger(id) && id > 0) ||
+            entry?.score == null || !Number.isFinite(score) || keys.has(key)) {
+          return NextResponse.json({ error: "Invalid or repeated score" }, { status: 400 });
         }
-        const maxS = maxByAssessment.get(assessmentId) ?? 0;
-        const clamped = roundScore(Math.min(maxS, Math.max(0, rawVal)));
-
-        await sql`
-          INSERT INTO course_scores (assessment_id, enrollment_id, score, updated_at)
-          VALUES (${assessmentId}, ${enrollmentId}, ${clamped}, NOW())
-          ON CONFLICT (assessment_id, enrollment_id)
-          DO UPDATE SET score = EXCLUDED.score, updated_at = NOW()
-        `;
-        saved += 1;
+        keys.add(key);
+        rows.push({ enrollment, assessment, score });
       }
 
+      // Resolve both sides within the authorized course and write only a complete batch.
+      const changed = await sql`
+        WITH valid AS (
+          SELECT a.id AS assessment_id, e.id AS enrollment_id,
+            round(least(a.max_score, greatest(0, s.score)), 2) AS score
+          FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+            AS s(enrollment bigint, assessment bigint, score numeric)
+          JOIN course_assessments a ON a.id = s.assessment
+          JOIN course_enrollments e ON e.id = s.enrollment AND e.course_id = a.course_id
+          WHERE a.course_id = ${courseId}
+        )
+        INSERT INTO course_scores (assessment_id, enrollment_id, score)
+        SELECT assessment_id, enrollment_id, score FROM valid
+        WHERE (SELECT count(*) FROM valid) = ${rows.length}
+        ON CONFLICT (assessment_id, enrollment_id)
+        DO UPDATE SET score = EXCLUDED.score, updated_at = NOW()
+        RETURNING id
+      `;
+      const saved = changed.length;
+      if (saved !== rows.length) {
+        return NextResponse.json({ error: "የኮርሱ መረጃ ተቀይሯል። ዝርዝሩን ያድሱ።" }, { status: 409 });
+      }
       return NextResponse.json({ ok: true, saved });
     }
 
@@ -587,3 +584,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = audited("grade.action", handlePOST);

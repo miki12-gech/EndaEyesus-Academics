@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isTelegramAdmin } from "@/lib/telegramAuth";
+import { isTelegramAdmin, matchesSecret } from "@/lib/telegramAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +34,8 @@ async function sendTelegramMessage(
 export async function POST(req: NextRequest) {
   try {
     const secret = process.env.WEBHOOK_SECRET;
-    if (secret) {
-      const headerSecret = req.headers.get("x-telegram-bot-api-secret-token");
-      if (headerSecret && headerSecret !== secret) {
-        console.warn("Webhook secret token mismatch");
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
+    if (!matchesSecret(req.headers.get("x-telegram-bot-api-secret-token"), secret)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const update = (await req.json()) as TelegramUpdate;
@@ -50,7 +46,8 @@ export async function POST(req: NextRequest) {
 
     const chatId = message.chat.id;
     const userId = message.from?.id;
-    const firstName = message.from?.first_name || "ወንድማችን/እኅታችን";
+    const firstName = (message.from?.first_name || "ወንድማችን/እኅታችን")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const text = (message.text || "").trim();
     const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
     const admin = userId ? isTelegramAdmin(userId) : false;

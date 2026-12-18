@@ -1,22 +1,15 @@
+import { csvEscape } from "@/lib/csv";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { verifyAdminAccess, verifyReportLink } from "@/lib/telegramAuth";
 import { AcademicProfileRow, NO_DEPT_VALUE } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
-function csvEscape(val: unknown): string {
-  const str = String(val ?? "");
-  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
-    if (!auth.authorized) {
+    if (!auth.authorized && !verifyReportLink(req)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

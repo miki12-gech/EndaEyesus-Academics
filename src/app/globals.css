@@ -44,3 +44,16 @@ body {
     display: block !important;
   }
 }
+
+@layer base {
+  :focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 3px;
+  }
+  button, input, select, textarea {
+    scroll-margin-block: 6rem;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}

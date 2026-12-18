@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import {
   isTelegramAdmin,
+  matchesSecret,
+  signScope,
   verifyTelegramInitData,
 } from "@/lib/telegramAuth";
 import { getStaffAssignmentsForUser } from "@/lib/courseAccess";
@@ -20,10 +22,12 @@ function computeRedFlag(cgpaRange: string, challenges: string[]): boolean {
 
 export async function GET(req: NextRequest) {
   try {
-    await ensureSchema();
     const initData = req.headers.get("x-telegram-init-data") || "";
     const tgUser = verifyTelegramInitData(initData);
 
+    if (initData && !tgUser) {
+      return NextResponse.json({ error: "እባክዎ ፖርታሉን ከቴሌግራም ድጋሚ ይክፈቱ።" }, { status: 401 });
+    }
     if (!tgUser) {
       return NextResponse.json({
         authenticated: false,
@@ -32,6 +36,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    await ensureSchema();
     const sql = getSql();
     const rows = await sql`
       SELECT * FROM academic_profiles
@@ -62,8 +67,14 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await ensureSchema();
-    const body = (await req.json()) as AcademicProfilePayload;
+    const body = (await req.json().catch(() => null)) as AcademicProfilePayload;
+    if (!body || typeof body !== "object" || Object.entries(body).some(([key, value]) =>
+      ["challenges", "supportNeeds"].includes(key)
+        ? !Array.isArray(value) || value.some(item => typeof item !== "string")
+        : value != null && typeof value !== "string"
+    )) {
+      return NextResponse.json({ error: "ትክክለኛ መረጃ ያስገቡ።" }, { status: 400 });
+    }
 
     // Validate required fields
     if (
@@ -85,10 +96,17 @@ export async function POST(req: NextRequest) {
     const initData = req.headers.get("x-telegram-init-data") || "";
     const tgUser = verifyTelegramInitData(initData);
 
-    // If opened inside Telegram Mini App, tie strictly to verified Telegram ID.
-    // If opened in a regular browser fallback, use normalized phone number key.
-    const normalizedPhone = body.phoneNumber.replace(/[^0-9+]/g, "");
+    if (initData && !tgUser) {
+      return NextResponse.json({ error: "እባክዎ ፖርታሉን ከቴሌግራም ድጋሚ ይክፈቱ።" }, { status: 401 });
+    }
+    const normalizedPhone = body.phoneNumber.replace(/[\s()-]/g, "");
+    if (!/^\+?\d{9,15}$/.test(normalizedPhone)) {
+      return NextResponse.json({ error: "ትክክለኛ ስልክ ቁጥር ያስገቡ።" }, { status: 400 });
+    }
     const telegramId = tgUser ? String(tgUser.id) : `web:${normalizedPhone}`;
+    // Only the browser that created this web record can update it.
+    const webProof = tgUser ? null : signScope(`profile:${telegramId}`);
+    const mayUpdate = !!tgUser || matchesSecret(req.cookies.get("profile_edit")?.value || null, webProof || undefined);
     const telegramUsername = tgUser?.username || null;
 
     const challenges = Array.isArray(body.challenges) ? body.challenges : [];
@@ -97,6 +115,7 @@ export async function POST(req: NextRequest) {
       : [];
     const isRedFlag = computeRedFlag(body.cgpaRange, challenges);
 
+    await ensureSchema();
     const sql = getSql();
     const rows = await sql`
       INSERT INTO academic_profiles (
@@ -173,14 +192,25 @@ export async function POST(req: NextRequest) {
         additional_notes = EXCLUDED.additional_notes,
         is_red_flag = EXCLUDED.is_red_flag,
         updated_at = NOW()
+      WHERE ${mayUpdate}::boolean
       RETURNING *
     `;
 
-    return NextResponse.json({
+    if (!rows.length) {
+      return NextResponse.json({ error: "መረጃውን ለማዘመን የተመዘገቡበትን መሣሪያ ይጠቀሙ ወይም አስተባባሪውን ያነጋግሩ።" }, { status: 409 });
+    }
+    const response = NextResponse.json({
       ok: true,
       profile: rows[0],
       message: "መረጃዎ በተሳካ ሁኔታ ተመዝግቧል! እግዚአብሔር ትምህርትዎን ይባርክ።",
     });
+    if (webProof) {
+      response.cookies.set("profile_edit", webProof, {
+        httpOnly: true, secure: process.env.NODE_ENV === "production",
+        sameSite: "strict", path: "/api/profile", maxAge: 30 * 86400,
+      });
+    }
+    return response;
   } catch (error) {
     console.error("POST /api/profile error:", error);
     return NextResponse.json(

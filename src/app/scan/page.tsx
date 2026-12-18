@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { confirmedIds, readQueue, updateQueue, type QueuedScan } from "@/lib/scanQueue";
 import jsQR from "jsqr";
 import {
   Camera,
@@ -26,7 +27,6 @@ interface CachedStudent {
   enrollment_id: number;
   full_name: string;
   phone_number: string;
-  telegram_id: string;
   badge_token: string;
   known_tokens: string[];
 }
@@ -35,16 +35,6 @@ interface OfflineBundle {
   downloadedAt: string;
   course: CachedCourse;
   students: CachedStudent[];
-}
-
-interface QueuedScan {
-  id: string;
-  enrollmentId: number;
-  fullName: string;
-  badgeToken: string;
-  scannedAtIso: string;
-  sessionDate: string;
-  status: "present" | "late";
 }
 
 function getEthiopiaNowLocal() {
@@ -94,7 +84,14 @@ export default function OfflineScannerPage() {
   // Register Service Worker & restore params
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw-scan.js").catch(() => {});
+      navigator.serviceWorker.register("/sw-scan.js").then(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        // On the first visit the worker did not intercept the page's assets.
+        const assets = performance.getEntriesByType("resource").map(entry => entry.name);
+        registration.active?.postMessage({ type: "CACHE_SCAN_ASSETS", assets });
+      }).catch(() => {
+        setStatusMsg({ ok: false, text: "ገጹን ያለ ኢንተርኔት ለመክፈት ማዘጋጀት አልተቻለም።" });
+      });
     }
 
     const updateOnline = () => setIsOnline(navigator.onLine);
@@ -104,22 +101,27 @@ export default function OfflineScannerPage() {
 
     const params = new URLSearchParams(window.location.search);
     const qCid = Number(params.get("courseId") || 0);
-    const qToken = params.get("token") || "";
+    const qToken = new URLSearchParams(window.location.hash.slice(1)).get("token") || params.get("token") || "";
 
     let activeCid = qCid;
     let activeToken = qToken;
 
     if (qCid && qToken) {
-      localStorage.setItem(
-        "eegg_offline_last_auth",
-        JSON.stringify({ courseId: qCid, token: qToken })
-      );
+      try {
+        localStorage.setItem(
+          "eegg_offline_last_auth",
+          JSON.stringify({ courseId: qCid, token: qToken })
+        );
+        window.history.replaceState(null, "", `/scan?courseId=${qCid}`);
+      } catch {
+        setStatusMsg({ ok: false, text: "የስልኩን ማከማቻ ይፈትሹ።" });
+      }
     } else {
       try {
         const saved = JSON.parse(
           localStorage.getItem("eegg_offline_last_auth") || "{}"
         );
-        if (saved.courseId && saved.token) {
+        if (saved.courseId && saved.token && (!qCid || Number(saved.courseId) === qCid)) {
           activeCid = Number(saved.courseId);
           activeToken = String(saved.token);
         }
@@ -131,7 +133,7 @@ export default function OfflineScannerPage() {
     setCourseId(activeCid);
     setToken(activeToken);
 
-    if (activeCid) {
+    if (activeCid && activeToken) {
       try {
         const cachedBundle = localStorage.getItem(
           `eegg_offline_bundle_${activeCid}`
@@ -141,12 +143,9 @@ export default function OfflineScannerPage() {
         // ignore
       }
       try {
-        const cachedQueue = localStorage.getItem(
-          `eegg_offline_queue_${activeCid}`
-        );
-        if (cachedQueue) setQueue(JSON.parse(cachedQueue));
+        setQueue(readQueue(activeCid));
       } catch {
-        // ignore
+        setStatusMsg({ ok: false, text: "የተቀመጡ ስካኖችን ማንበብ አልተቻለም። የስልኩን ማከማቻ ይፈትሹ።" });
       }
     }
 
@@ -170,39 +169,28 @@ export default function OfflineScannerPage() {
     return map;
   }, [bundle]);
 
-  const saveQueue = useCallback(
-    (next: QueuedScan[]) => {
-      setQueue(next);
-      if (courseId) {
-        localStorage.setItem(
-          `eegg_offline_queue_${courseId}`,
-          JSON.stringify(next)
-        );
-      }
-    },
-    [courseId]
-  );
-
   const handleDownloadBundle = useCallback(async () => {
     if (!courseId || !token) return;
     setDownloading(true);
     setStatusMsg(null);
     try {
       const res = await fetch(
-        `/api/scan-offline?courseId=${courseId}&token=${encodeURIComponent(token)}`
+        `/api/scan-offline?courseId=${courseId}`,
+        { headers: { "x-scanner-token": token } }
       );
       const data = await res.json();
+      if (res.status === 403) throw new Error("አዲስ የስካነር ሊንክ ከአድሚኑ ይጠይቁ። የተቀመጡ ስካኖች አይጠፉም።");
       if (!res.ok) throw new Error(data.error || "ማውረድ አልተቻለም።");
       const nextBundle: OfflineBundle = {
         downloadedAt: data.downloadedAt,
         course: data.course,
         students: data.students || [],
       };
-      setBundle(nextBundle);
       localStorage.setItem(
         `eegg_offline_bundle_${courseId}`,
         JSON.stringify(nextBundle)
       );
+      setBundle(nextBundle);
       setStatusMsg({
         ok: true,
         text: `✅ ${nextBundle.students.length} ተማሪዎች ለOffline ስካን ተቀምጠዋል!`,
@@ -226,19 +214,6 @@ export default function OfflineScannerPage() {
       const status: "present" | "late" =
         minutesOfDay <= classMin + graceMin ? "present" : "late";
 
-      const alreadyQueued = queue.some(
-        (q) =>
-          q.enrollmentId === student.enrollment_id && q.sessionDate === dateStr
-      );
-      if (alreadyQueued) {
-        playScanFeedback("present");
-        setStatusMsg({
-          ok: true,
-          text: `ℹ️ ${student.full_name} ቀድሞ በዛሬው Offline ዝርዝር ተይዟል።`,
-        });
-        return;
-      }
-
       const entry: QueuedScan = {
         id: `${student.enrollment_id}-${Date.now()}`,
         enrollmentId: student.enrollment_id,
@@ -248,7 +223,21 @@ export default function OfflineScannerPage() {
         sessionDate: dateStr,
         status,
       };
-      saveQueue([entry, ...queue]);
+      let duplicate = false;
+      try {
+        setQueue(updateQueue(courseId, current => {
+          duplicate = current.some(q => q.enrollmentId === entry.enrollmentId && q.sessionDate === dateStr);
+          return duplicate ? current : [entry, ...current];
+        }));
+      } catch {
+        playScanFeedback("error");
+        setStatusMsg({ ok: false, text: "ስካኑ አልተቀመጠም። የስልኩን ማከማቻ ይፈትሹና እንደገና ይሞክሩ።" });
+        return;
+      }
+      if (duplicate) {
+        setStatusMsg({ ok: true, text: `${student.full_name} ዛሬ ቀድሞ ተመዝግቧል።` });
+        return;
+      }
       playScanFeedback(status);
       setStatusMsg({
         ok: true,
@@ -258,7 +247,7 @@ export default function OfflineScannerPage() {
             : `⏰ ${student.full_name} — ዘግይቷል (Offline ተመዝግቧል)`,
       });
     },
-    [bundle, queue, saveQueue]
+    [bundle, courseId]
   );
 
   const handleQrDecoded = useCallback(
@@ -287,6 +276,11 @@ export default function OfflineScannerPage() {
     [tokenToStudent, recordStudentScan]
   );
 
+  const decodeRef = useRef(handleQrDecoded);
+  useEffect(() => {
+    decodeRef.current = handleQrDecoded;
+  }, [handleQrDecoded]);
+
   const stopCamera = useCallback(() => {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -309,10 +303,18 @@ export default function OfflineScannerPage() {
 
       setTimeout(() => {
         const video = videoRef.current;
-        if (!video) return;
+        if (!video || streamRef.current !== stream) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
         video.srcObject = stream;
         video.setAttribute("playsinline", "true");
-        void video.play();
+        void video.play().catch(() => {
+          if (streamRef.current === stream) {
+            stopCamera();
+            setStatusMsg({ ok: false, text: "ካሜራው አልተከፈተም። እንደገና ይሞክሩ።" });
+          }
+        });
 
         const tick = () => {
           if (!videoRef.current || !canvasRef.current || !streamRef.current)
@@ -328,7 +330,7 @@ export default function OfflineScannerPage() {
               const imgData = ctx.getImageData(0, 0, c.width, c.height);
               const code = jsQR(imgData.data, imgData.width, imgData.height);
               if (code && code.data) {
-                handleQrDecoded(code.data);
+                decodeRef.current(code.data);
               }
             }
           }
@@ -342,7 +344,7 @@ export default function OfflineScannerPage() {
         text: "❌ ካሜራ መክፈት አልተቻለም። የካሜራ ፈቃድ (Permission) ይስጡ።",
       });
     }
-  }, [handleQrDecoded]);
+  }, [stopCamera]);
 
   useEffect(() => {
     return () => {
@@ -355,26 +357,35 @@ export default function OfflineScannerPage() {
     setSyncing(true);
     setStatusMsg(null);
     try {
-      const res = await fetch("/api/scan-offline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          courseId,
-          token,
-          scans: queue.map((q) => ({
-            enrollmentId: q.enrollmentId,
-            badgeToken: q.badgeToken,
-            scannedAtIso: q.scannedAtIso,
-            sessionDate: q.sessionDate,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Sync አልተሳካም");
-      saveQueue([]);
+      const batchSize = 25;
+      let synced = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (let i = 0; i < queue.length; i += batchSize) {
+        const sent = queue.slice(i, i + batchSize);
+        const res = await fetch("/api/scan-offline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            courseId,
+            token,
+            scans: sent.map(({ id, enrollmentId, badgeToken, scannedAtIso, sessionDate }) =>
+              ({ id, enrollmentId, badgeToken, scannedAtIso, sessionDate })),
+          }),
+        });
+        const data = await res.json();
+        if (res.status === 403) throw new Error("አዲስ የስካነር ሊንክ ለዚህ ኮርስ ከአድሚኑ ይጠይቁ። ስካኖቹ በስልኩ ተቀምጠዋል።");
+        if (!res.ok) throw new Error(data.error || "መላክ አልተቻለም። ድጋሚ ይሞክሩ።");
+        const ids = confirmedIds(sent, data);
+        setQueue(updateQueue(courseId, current => current.filter(item => !ids.has(item.id))));
+        synced += data.synced;
+        skipped += data.skipped;
+        failed += data.failed;
+      }
       setStatusMsg({
-        ok: true,
-        text: `☁️ ተልኳል! ${data.synced} አዲስ ተመዝግቧል (${data.skipped} ቀድሞ ነበር)።`,
+        ok: failed === 0,
+        text: `${synced} ተመዝግበዋል። ${skipped} ቀድሞ ተመዝግበዋል።` +
+          (failed ? ` ${failed} አልተላኩም። በስልኩ ተቀምጠዋል፣ እንደገና ይላኩ።` : ""),
       });
     } catch (e: unknown) {
       setStatusMsg({
@@ -479,7 +490,7 @@ export default function OfflineScannerPage() {
       </div>
 
       {statusMsg && (
-        <div
+        <div role="status"
           className={`rounded-2xl px-4 py-3 text-xs font-bold border ${
             statusMsg.ok
               ? "bg-emerald-50 border-emerald-200 text-emerald-800"

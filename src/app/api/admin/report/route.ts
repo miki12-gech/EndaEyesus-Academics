@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
-import { verifyAdminAccess } from "@/lib/telegramAuth";
+import { createReportLink, verifyAdminAccess, verifyReportLink } from "@/lib/telegramAuth";
 import {
   AcademicProfileRow,
   NO_DEPT_VALUE,
@@ -22,7 +22,7 @@ function esc(val: unknown): string {
 export async function GET(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
-    if (!auth.authorized) {
+    if (!auth.authorized && !verifyReportLink(req)) {
       return new NextResponse(
         `<!DOCTYPE html><html lang="am"><head><meta charset="utf-8"><title>Unauthorized</title></head><body style="font-family:sans-serif;padding:40px;text-align:center;"><h2>⛔ Unauthorized</h2><p>ይህን ሪፖርት ለማየት የአድሚን ፈቃድ ያስፈልጋል።</p></body></html>`,
         { status: 403, headers: { "Content-Type": "text/html; charset=utf-8" } }
@@ -125,7 +125,8 @@ export async function GET(req: NextRequest) {
     </div>`
       : "";
 
-    const exportQuery = url.search ? url.search : "";
+    const exportUrl = createReportLink("/api/admin/export",
+      new URLSearchParams({ dept: deptParam, mode: modeParam }).toString());
     const today = new Date().toISOString().split("T")[0];
 
     const tableRows = rows
@@ -349,7 +350,7 @@ export async function GET(req: NextRequest) {
       <strong>እንዳ ኢየሱስ ግቢ ጉባኤ — Printable Academic Report</strong>
     </div>
     <div class="toolbar-actions">
-      <a class="btn btn-csv" href="/api/admin/export${esc(exportQuery)}">📥 Download Excel (CSV)</a>
+      <a class="btn btn-csv" href="${esc(exportUrl)}">📥 Download Excel (CSV) · 60s</a>
       <button class="btn btn-print" onclick="window.print()">🖨️ Print / Save as PDF</button>
     </div>
   </div>

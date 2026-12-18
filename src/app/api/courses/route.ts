@@ -42,6 +42,20 @@ export async function GET(req: NextRequest) {
     const { dateStr: today } = getEthiopiaNow();
     const telegramId = String(tgUser.id);
 
+    if (req.nextUrl.searchParams.get("view") === "badge") {
+      const badges = await sql`
+        SELECT e.full_name, (
+          SELECT first_badge.badge_token FROM course_enrollments first_badge
+          WHERE first_badge.telegram_id = e.telegram_id ORDER BY first_badge.id LIMIT 1
+        ) AS badge_token
+        FROM course_enrollments e
+        JOIN spiritual_courses c ON c.id = e.course_id
+        WHERE e.telegram_id = ${telegramId} AND e.approval_status = 'approved' AND c.is_active
+        ORDER BY e.id DESC LIMIT 1
+      `;
+      return NextResponse.json({ badge: badges[0] ?? null }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+
     const courses = await sql`
       SELECT
         c.id,

@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const courseId = Number(searchParams.get("courseId"));
-    const token = searchParams.get("token") || "";
+    const token = req.headers.get("x-scanner-token") || searchParams.get("token") || "";
 
     if (!courseId || Number.isNaN(courseId)) {
       return NextResponse.json(
@@ -91,7 +91,6 @@ export async function GET(req: NextRequest) {
         e.id AS enrollment_id,
         e.full_name,
         e.phone_number,
-        e.telegram_id,
         e.badge_token,
         ARRAY(
           SELECT DISTINCT ce2.badge_token
@@ -99,7 +98,7 @@ export async function GET(req: NextRequest) {
           WHERE ce2.telegram_id = e.telegram_id
         ) AS known_tokens
       FROM course_enrollments e
-      WHERE e.course_id = ${courseId}
+      WHERE e.course_id = ${courseId} AND e.approval_status = 'approved'
       ORDER BY e.full_name ASC
     `;
 
@@ -124,6 +123,7 @@ export async function POST(req: NextRequest) {
       courseId?: number;
       token?: string;
       scans?: Array<{
+        id?: string;
         enrollmentId?: number;
         badgeToken?: string;
         scannedAtIso?: string;
@@ -162,67 +162,29 @@ export async function POST(req: NextRequest) {
     const classMin = parseClassTimeMinutes(String(course.class_time || "17:30"));
     const graceMin = Number(course.grace_minutes ?? 15);
 
+    const confirmed: string[] = [];
     let synced = 0;
     let skipped = 0;
     let failed = 0;
 
     for (const item of scans) {
       try {
-        let enrollmentId = Number(item.enrollmentId || 0);
-        let studentName = "";
-        let telegramId = "";
-
-        if (enrollmentId) {
-          const rows = await sql`
-            SELECT id, full_name, telegram_id
-            FROM course_enrollments
-            WHERE id = ${enrollmentId} AND course_id = ${courseId}
-            LIMIT 1
-          `;
-          if (rows.length > 0) {
-            studentName = String(rows[0].full_name);
-            telegramId = String(rows[0].telegram_id);
-          } else {
-            enrollmentId = 0;
-          }
-        }
-
-        if (!enrollmentId && item.badgeToken) {
-          const cleanToken = String(item.badgeToken)
-            .replace(/^EEGG-BADGE:/, "")
-            .trim();
-          const bRows = await sql`
-            SELECT id, course_id, telegram_id, full_name
-            FROM course_enrollments
-            WHERE badge_token = ${cleanToken}
-            LIMIT 1
-          `;
-          if (bRows.length > 0) {
-            if (Number(bRows[0].course_id) === courseId) {
-              enrollmentId = Number(bRows[0].id);
-              studentName = String(bRows[0].full_name);
-              telegramId = String(bRows[0].telegram_id);
-            } else {
-              const targetRows = await sql`
-                SELECT id, full_name, telegram_id
-                FROM course_enrollments
-                WHERE course_id = ${courseId} AND telegram_id = ${bRows[0].telegram_id}
-                LIMIT 1
-              `;
-              if (targetRows.length > 0) {
-                enrollmentId = Number(targetRows[0].id);
-                studentName = String(targetRows[0].full_name);
-                telegramId = String(targetRows[0].telegram_id);
-              }
-            }
-          }
-        }
-
-        if (!enrollmentId) {
+        const badge = String(item.badgeToken || "").replace(/^EEGG-BADGE:/, "").trim();
+        const rows = await sql`
+          SELECT e.id, e.full_name, e.telegram_id
+          FROM course_enrollments e
+          JOIN course_enrollments badge ON badge.telegram_id = e.telegram_id
+          WHERE e.course_id = ${courseId} AND e.approval_status = 'approved'
+            AND badge.badge_token = ${badge}
+          LIMIT 1
+        `;
+        const enrollmentId = Number(rows[0]?.id);
+        if (!enrollmentId || (item.enrollmentId && Number(item.enrollmentId) !== enrollmentId)) {
           failed += 1;
           continue;
         }
-
+        const studentName = String(rows[0].full_name);
+        const telegramId = String(rows[0].telegram_id);
         const ethTime = getEthiopiaDateAndMinutesFromIso(
           item.scannedAtIso || new Date().toISOString()
         );
@@ -233,20 +195,7 @@ export async function POST(req: NextRequest) {
         const status: "present" | "late" =
           ethTime.minutesOfDay <= classMin + graceMin ? "present" : "late";
 
-        const existing = await sql`
-          SELECT id FROM course_attendance
-          WHERE course_id = ${courseId}
-            AND enrollment_id = ${enrollmentId}
-            AND session_date = ${targetDate}
-          LIMIT 1
-        `;
-
-        if (existing.length > 0) {
-          skipped += 1;
-          continue;
-        }
-
-        await sql`
+        const inserted = await sql`
           INSERT INTO course_attendance (course_id, enrollment_id, session_date, status, checked_in_at, method)
           VALUES (
             ${courseId},
@@ -257,8 +206,14 @@ export async function POST(req: NextRequest) {
             'offline_qr'
           )
           ON CONFLICT (course_id, enrollment_id, session_date) DO NOTHING
+          RETURNING id
         `;
 
+        if (item.id) confirmed.push(item.id);
+        if (!inserted.length) {
+          skipped += 1;
+          continue;
+        }
         synced += 1;
 
         if (telegramId) {
@@ -275,7 +230,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, synced, skipped, failed });
+    // Old clients clear the entire queue on any 2xx response.
+    if (failed && scans.some(item => !item?.id)) {
+      return NextResponse.json({ error: "ያልተላኩ ስካኖች አሉ። ድጋሚ ይሞክሩ።", synced, skipped, failed }, { status: 409 });
+    }
+    return NextResponse.json({ ok: true, synced, skipped, failed, confirmed });
   } catch (err) {
     console.error("POST /api/scan-offline error:", err);
     return NextResponse.json(

@@ -1,3 +1,4 @@
+import { audited } from "@/lib/adminAudit";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
     if (!auth.authorized) {
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);
     if (!auth.authorized) {
@@ -123,3 +124,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const POST = audited("create_link", handlePOST);
+
+export const DELETE = audited("remove_link", handleDELETE);

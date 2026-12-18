@@ -1,3 +1,4 @@
+import { csvEscape } from "@/lib/csv";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getSql } from "@/lib/db";
 import { NO_DEPT_VALUE, classifyServiceRole } from "@/lib/constants";
@@ -21,14 +22,6 @@ function esc(val: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-function csvEscape(val: unknown): string {
-  const str = String(val ?? "");
-  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 }
 
 export async function GET(req: NextRequest) {

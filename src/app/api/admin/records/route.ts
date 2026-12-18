@@ -5,6 +5,10 @@ import { AcademicProfileRow } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
+export async function HEAD(req: NextRequest) {
+  return new NextResponse(null, { status: verifyAdminAccess(req).authorized ? 204 : 403 });
+}
+
 export async function GET(req: NextRequest) {
   try {
     const auth = verifyAdminAccess(req);

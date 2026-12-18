@@ -18,12 +18,14 @@ export default function StandaloneAdminPage() {
 
     try {
       const res = await fetch("/api/admin/records", {
+        method: "HEAD",
         headers: { "x-admin-pin": pinInput.trim() },
       });
       if (!res.ok) {
         throw new Error("የገባው የይለፍ ቃል (Admin PIN) ትክክል አይደለም።");
       }
       setActivePin(pinInput.trim());
+      setPinInput("");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -34,6 +36,9 @@ export default function StandaloneAdminPage() {
   if (activePin) {
     return (
       <main className="max-w-5xl mx-auto px-4 py-6">
+        <div className="mb-3 flex justify-end">
+          <button type="button" className="min-h-11 rounded-xl border bg-white px-4 text-sm font-bold text-gibi-navy" onClick={() => setActivePin(null)}>ውጣ</button>
+        </div>
         <AdminView adminPin={activePin} />
       </main>
     );
@@ -64,12 +69,14 @@ export default function StandaloneAdminPage() {
         )}
 
         <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Admin PIN (ADMIN_DASHBOARD_PIN)
+          <label htmlFor="admin-pin" className="block text-xs font-bold text-slate-700 mb-1.5">
+            የአድሚን የይለፍ ቃል
           </label>
           <div className="relative">
             <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              id="admin-pin"
+              autoComplete="current-password"
               type="password"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
