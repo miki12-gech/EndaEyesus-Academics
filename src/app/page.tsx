@@ -107,10 +107,13 @@ export default function AcademicMiniAppPage() {
     const tg = window.Telegram?.WebApp;
     let rawInitData = "";
 
-    if (tg) {
+    const urlParams = new URLSearchParams(window.location.search);
+    const btParam = urlParams.get("bt");
+
+    if (tg && tg.initData) {
       tg.ready();
       tg.expand();
-      rawInitData = tg.initData || "";
+      rawInitData = tg.initData;
       setInitData(rawInitData);
 
       const u = tg.initDataUnsafe?.user;
@@ -121,9 +124,26 @@ export default function AcademicMiniAppPage() {
           fullName: prev.fullName || tgName,
         }));
       }
+    } else {
+      if (tg) {
+        tg.ready();
+        tg.expand();
+      }
+      const storedBt =
+        btParam || localStorage.getItem("eegg_browser_token") || "";
+      if (btParam) {
+        localStorage.setItem("eegg_browser_token", btParam);
+        urlParams.delete("bt");
+        const cleanQs = urlParams.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}`;
+        window.history.replaceState({}, "", cleanUrl);
+      }
+      if (storedBt) {
+        rawInitData = `browser:${storedBt}`;
+        setInitData(rawInitData);
+      }
     }
 
-    const urlParams = new URLSearchParams(window.location.search);
     const requestedTab = urlParams.get("tab");
     const courseCodeParam = urlParams.get("course");
     if (courseCodeParam) {
@@ -149,8 +169,25 @@ export default function AcademicMiniAppPage() {
         const data = await res.json();
         if (controller.signal.aborted) return;
         if (!res.ok || (rawInitData && !data.authenticated)) {
-          setProfileError(data.error || "መረጃዎን ማንበብ አልተቻለም።");
+          if (rawInitData.startsWith("browser:")) {
+            localStorage.removeItem("eegg_browser_token");
+            setInitData("");
+          }
+          setProfileError(
+            data.error ||
+              "የመግቢያ ጊዜዎ አልቋል፤ እባክዎ ከTelegram ቦቱ (/start) አዲስ ሊንክ ይክፈቱ።"
+          );
           return;
+        }
+        if (data.telegramUser && !data.profile) {
+          const u = data.telegramUser;
+          const tgName = [u.first_name, u.last_name].filter(Boolean).join(" ");
+          if (tgName) {
+            setForm((prev) => ({
+              ...prev,
+              fullName: prev.fullName || tgName,
+            }));
+          }
         }
         if (data.isAdmin) {
           setIsAdmin(true);

@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isTelegramAdmin, matchesSecret } from "@/lib/telegramAuth";
+import QRCode from "qrcode";
+import { ensureSchema, getSql } from "@/lib/db";
+import {
+  createBrowserAuthToken,
+  isTelegramAdmin,
+  matchesSecret,
+} from "@/lib/telegramAuth";
 
 export const dynamic = "force-dynamic";
 
 interface TelegramUpdate {
   message?: {
     chat: { id: number };
-    from?: { id: number; first_name?: string; username?: string };
+    from?: { id: number; first_name?: string; last_name?: string; username?: string };
     text?: string;
   };
 }
@@ -31,6 +37,34 @@ async function sendTelegramMessage(
   });
 }
 
+async function sendTelegramPhoto(
+  chatId: number,
+  pngBuffer: Buffer,
+  caption: string,
+  replyMarkup?: Record<string, unknown>
+) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return;
+
+  const formData = new FormData();
+  formData.append("chat_id", String(chatId));
+  formData.append(
+    "photo",
+    new Blob([new Uint8Array(pngBuffer)], { type: "image/png" }),
+    "qr-badge.png"
+  );
+  formData.append("caption", caption);
+  formData.append("parse_mode", "HTML");
+  if (replyMarkup) {
+    formData.append("reply_markup", JSON.stringify(replyMarkup));
+  }
+
+  await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    method: "POST",
+    body: formData,
+  });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const secret = process.env.WEBHOOK_SECRET;
@@ -51,6 +85,18 @@ export async function POST(req: NextRequest) {
     const text = (message.text || "").trim();
     const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
     const admin = userId ? isTelegramAdmin(userId) : false;
+    const browserToken = userId
+      ? createBrowserAuthToken({
+          id: userId,
+          first_name: message.from?.first_name || "Student",
+          last_name: message.from?.last_name,
+          username: message.from?.username,
+        })
+      : "";
+    const browserUrl = (tab: string) =>
+      browserToken
+        ? `${appUrl}/?tab=${tab}&bt=${encodeURIComponent(browserToken)}`
+        : `${appUrl}/?tab=${tab}`;
 
     if (text.startsWith("/start")) {
       const welcomeText = [
@@ -80,6 +126,12 @@ export async function POST(req: NextRequest) {
           {
             text: "✨ ሌሎች አገልግሎቶች",
             web_app: { url: `${appUrl}/?tab=other` },
+          },
+        ],
+        [
+          {
+            text: "🌐 በChrome ክፈት (Telegram X)",
+            url: browserUrl("courses"),
           },
         ],
       ];
@@ -113,6 +165,12 @@ export async function POST(req: NextRequest) {
                 web_app: { url: `${appUrl}/?tab=courses` },
               },
             ],
+            [
+              {
+                text: "🌐 በChrome ክፈት (Telegram X)",
+                url: browserUrl("courses"),
+              },
+            ],
           ],
         }
       );
@@ -126,6 +184,12 @@ export async function POST(req: NextRequest) {
               {
                 text: "🎓 አካዳሚክስ ክፈት",
                 web_app: { url: `${appUrl}/?tab=academics` },
+              },
+            ],
+            [
+              {
+                text: "🌐 በChrome ክፈት (Telegram X)",
+                url: browserUrl("academics"),
               },
             ],
           ],
@@ -153,6 +217,110 @@ export async function POST(req: NextRequest) {
           }
         );
       }
+    } else if (text.toLowerCase().startsWith("/qr")) {
+      if (!userId) {
+        await sendTelegramMessage(chatId, "እባክዎ መጀመሪያ /start ይበሉ።");
+      } else {
+        await ensureSchema();
+        const sql = getSql();
+        const tgIdStr = String(userId);
+
+        const enrollments = await sql`
+          SELECT
+            e.id,
+            e.full_name,
+            e.badge_token,
+            e.approval_status,
+            c.title AS course_title,
+            (SELECT COUNT(*)::int FROM course_attendance a WHERE a.enrollment_id = e.id AND a.status = 'present') AS present_count,
+            (SELECT COUNT(*)::int FROM course_attendance a WHERE a.enrollment_id = e.id AND a.status = 'late') AS late_count
+          FROM course_enrollments e
+          INNER JOIN spiritual_courses c ON c.id = e.course_id
+          WHERE e.telegram_id = ${tgIdStr} AND c.is_active = TRUE
+          ORDER BY e.enrolled_at DESC
+        `;
+
+        if (enrollments.length === 0) {
+          await sendTelegramMessage(
+            chatId,
+            [
+              "ℹ️ <b>ገና በንቁ መንፈሳዊ ኮርስ ላይ አልተመዘገቡም!</b>",
+              "",
+              "የግል QR መታወቂያ ለማግኘት መጀመሪያ ከታች ባለው ቁልፍ (ወይም Telegram X ከሆነ በChrome) ይመዝገቡ፦",
+            ].join("\n"),
+            {
+              inline_keyboard: [
+                [
+                  {
+                    text: "📖 መንፈሳዊ ኮርስ ክፈት",
+                    web_app: { url: `${appUrl}/?tab=courses` },
+                  },
+                ],
+                [
+                  {
+                    text: "🌐 በChrome ለመመዝገብ ክፈት",
+                    url: browserUrl("courses"),
+                  },
+                ],
+              ],
+            }
+          );
+        } else {
+          const approvedEnrollments = enrollments.filter(
+            (e) => e.approval_status !== "pending"
+          );
+
+          if (approvedEnrollments.length === 0) {
+            await sendTelegramMessage(
+              chatId,
+              "⏳ <b>ምዝገባዎ ገና በአስተባባሪዎች አልጸደቀም (Pending Approval)።</b>\nሲጸድቅ በዚህ ቻት መልዕክት ይደርስዎታል፤ ከዚያ በኋላ /qr ብለው የQR መታወቂያዎን ማግኘት ይችላሉ።"
+            );
+          } else {
+            const firstBadgeRows = await sql`
+              SELECT badge_token
+              FROM course_enrollments
+              WHERE telegram_id = ${tgIdStr}
+              ORDER BY id ASC
+              LIMIT 1
+            `;
+            const primaryToken = String(
+              firstBadgeRows[0]?.badge_token ||
+                approvedEnrollments[0].badge_token
+            );
+            const pngBuffer = await QRCode.toBuffer(
+              `EEGG-BADGE:${primaryToken}`,
+              { width: 420, margin: 2 }
+            );
+
+            const courseLines = approvedEnrollments
+              .map(
+                (e) =>
+                  `• <b>${e.course_title}</b> (✅ በሰዓቱ: ${e.present_count} | ⏰ ዘግይቷል: ${e.late_count})`
+              )
+              .join("\n");
+
+            const caption = [
+              `🪪 <b>የግል የአቴንዳንስ QR መታወቂያ</b>`,
+              `👤 <b>${approvedEnrollments[0].full_name}</b>`,
+              ``,
+              courseLines,
+              ``,
+              `📸 ይህን ፎቶ በር ላይ ለአስተባባሪው ያሳዩ (Screenshot ማድረግ ይችላሉ — ለሁሉም ኮርሶች ቋሚ QR ነው)።`,
+            ].join("\n");
+
+            await sendTelegramPhoto(chatId, pngBuffer, caption, {
+              inline_keyboard: [
+                [
+                  {
+                    text: "🌐 ዝርዝርና ውጤት በChrome ክፈት",
+                    url: browserUrl("courses"),
+                  },
+                ],
+              ],
+            });
+          }
+        }
+      }
     } else if (text.startsWith("/myid")) {
       await sendTelegramMessage(
         chatId,
@@ -178,6 +346,10 @@ export async function POST(req: NextRequest) {
               {
                 text: "🏛️ ዋና ፖርታል ክፈት",
                 web_app: { url: `${appUrl}/?tab=home` },
+              },
+              {
+                text: "🌐 በChrome ክፈት (Telegram X)",
+                url: browserUrl("courses"),
               },
             ],
           ],

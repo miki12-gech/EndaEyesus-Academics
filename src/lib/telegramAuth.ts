@@ -21,14 +21,96 @@ export function isTelegramAdmin(telegramId: string | number): boolean {
   return getAdminIds().has(String(telegramId));
 }
 
+export function createBrowserAuthToken(
+  user: TelegramWebAppUser,
+  ttlSeconds = 7 * 24 * 3600
+): string {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return "";
+
+  const payload = {
+    id: user.id,
+    first_name: user.first_name || "Student",
+    last_name: user.last_name || undefined,
+    username: user.username || undefined,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
+    "base64url"
+  );
+  const secret = crypto
+    .createHmac("sha256", "BrowserSession")
+    .update(botToken)
+    .digest();
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(encoded)
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export function verifyBrowserAuthToken(
+  token: string
+): TelegramWebAppUser | null {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  if (!botToken || !token) return null;
+
+  try {
+    const [encoded, sig] = token.split(".");
+    if (!encoded || !sig) return null;
+
+    const secret = crypto
+      .createHmac("sha256", "BrowserSession")
+      .update(botToken)
+      .digest();
+    const expectedSig = crypto
+      .createHmac("sha256", secret)
+      .update(encoded)
+      .digest("base64url");
+
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expectedSig, "utf8");
+    if (
+      sigBuf.length !== expBuf.length ||
+      !crypto.timingSafeEqual(sigBuf, expBuf)
+    ) {
+      return null;
+    }
+
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8")
+    ) as TelegramWebAppUser & { exp?: number };
+
+    if (!parsed || typeof parsed.id !== "number") return null;
+    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+
+    return {
+      id: parsed.id,
+      first_name: parsed.first_name || "Student",
+      last_name: parsed.last_name,
+      username: parsed.username,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Cryptographically verifies Telegram WebApp initData using HMAC-SHA256
  * per official Telegram Mini App security documentation.
+ * Also supports signed browser session tokens ("browser:<token>") for
+ * Telegram X / external browser fallback.
  */
 export function verifyTelegramInitData(initData: string): TelegramWebAppUser | null {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken || !initData) {
     return null;
+  }
+
+  if (initData.startsWith("browser:")) {
+    return verifyBrowserAuthToken(initData.slice("browser:".length).trim());
   }
 
   try {
